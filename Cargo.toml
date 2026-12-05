@@ -8,18 +8,33 @@ edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 publish = true
-description = "A Rust library template for building well-standardized, publishable libraries."
+description = "Modern, modular observability helpers for Rust — traces, metrics, and logs via OTLP."
 authors = ["Ade M Ramdani <auricvex@gmail.com>"]
 repository = "https://github.com/auricvex/iris"
 documentation = "https://docs.rs/iris"
-keywords = ["template", "library"]
-categories = ["development-tools"]
+keywords = ["observability", "opentelemetry", "tracing", "metrics", "logging"]
+categories = ["development-tools::debugging", "development-tools::profiling"]
 
 [workspace.dependencies]
-# The only external dependency. Features are configured HERE only (AGENTS.md
-# §8) so feature unification stays predictable; member crates inherit via
-# `name.workspace = true`.
+# All dependencies are declared HERE only (AGENTS.md §8) so feature
+# unification stays predictable; member crates inherit via
+# `name.workspace = true`. The OpenTelemetry family is pinned exactly
+# (design plan §2, principle 6): upstream is pre-1.0 and its minor
+# releases break APIs, so iris never floats it.
 thiserror = "2.0"
+data-encoding = "2"
+opentelemetry = { version = "=0.33.1", features = ["trace", "metrics", "logs"] }
+opentelemetry_sdk = { version = "=0.33.1", features = ["trace", "metrics", "logs"] }
+opentelemetry-otlp = { version = "=0.33.1", default-features = false }
+opentelemetry-appender-tracing = { version = "=0.33.1" }
+tracing = "0.1"
+# `tracing-log` is explicit (not just a default): `try_init()` installs
+# the `log` bridge, and iris relies on that instead of calling
+# `LogTracer::init()` itself.
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "tracing-log"] }
+tracing-opentelemetry = { version = "=0.34.0" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+tonic = { version = "0.14", features = ["tls-webpki-roots"] }
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }

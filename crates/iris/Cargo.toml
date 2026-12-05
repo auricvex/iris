@@ -14,14 +14,36 @@ documentation.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
-# Features start empty on purpose: the default feature set is minimal, and
-# every new feature is a new module plus an optional dependency (see
-# AGENTS.md §10). Do not add a speculative feature here.
+# Features follow the design plan §5: iris is an application-facing
+# facade, so the default is all three signals over OTLP/HTTP. Each
+# feature is one module plus its optional dependencies, and
+# `--no-default-features` must still build.
 [features]
-default = []
+default = ["traces", "logs", "metrics", "otlp-http"]
+traces = ["dep:opentelemetry-otlp", "opentelemetry-otlp/trace", "dep:tracing-opentelemetry"]
+logs = ["dep:opentelemetry-otlp", "opentelemetry-otlp/logs", "dep:opentelemetry-appender-tracing"]
+metrics = ["dep:opentelemetry-otlp", "opentelemetry-otlp/metrics"]
+otlp-http = ["dep:opentelemetry-otlp", "opentelemetry-otlp/http-proto", "opentelemetry-otlp/reqwest-blocking-client", "dep:data-encoding"]
+otlp-grpc = ["tokio", "dep:tonic", "dep:opentelemetry-otlp", "opentelemetry-otlp/grpc-tonic", "opentelemetry-otlp/tls-roots", "opentelemetry-otlp/tls-ring", "opentelemetry_sdk/rt-tokio", "dep:data-encoding"]
+otlp-json = ["dep:opentelemetry-otlp", "opentelemetry-otlp/http-json", "dep:data-encoding"]
+tokio = ["dep:tokio"]
 
 [dependencies]
 thiserror.workspace = true
+data-encoding = { workspace = true, optional = true }
+opentelemetry.workspace = true
+opentelemetry_sdk.workspace = true
+opentelemetry-otlp = { workspace = true, optional = true }
+opentelemetry-appender-tracing = { workspace = true, optional = true }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-opentelemetry = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+tonic = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+log = "0.4"
 
 [lints]
 workspace = true

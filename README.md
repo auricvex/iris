@@ -1,13 +1,15 @@
 # iris
 
-A Rust workspace template for writing a library — a single publishable
-crate to start, with the strict quality setup (formatting, pedantic clippy,
-typed errors, docs, license and audit checks, per-stage CI) already wired
-in, and written-down rules for growing it into a multi-crate workspace
-when it actually needs to be one.
+Modern, modular observability helpers for Rust — traces, metrics, and
+logs via OTLP, behind one-call initialization.
 
-Rename it with [`scripts/rename.sh`](scripts/rename.sh) before you start:
-`scripts/rename.sh my-cool-lib`.
+iris wraps the official OpenTelemetry Rust SDK (0.33.x, pinned exactly)
+instead of re-implementing it. One call sets up all three signals with
+sane defaults a beginner cannot get wrong, and knobs an operator can
+reach: per-signal enable/disable, OTLP/HTTP by default with gRPC and
+HTTP/JSON as features, full `OTEL_*` env support, spec sampling and
+propagation, resource detection, visible export errors, and a shutdown
+that never loses the final batch or deadlocks.
 
 ## Layout
 
@@ -16,16 +18,23 @@ Rename it with [`scripts/rename.sh`](scripts/rename.sh) before you start:
 | `Cargo.toml` | Workspace root: shared version, edition, MSRV, license, dependencies, lints. No `[package]`. |
 | `crates/iris` | The library: the only publishable crate to start. |
 | `crates/iris/src/lib.rs` | Facade only: crate docs + re-exports. |
+| `crates/iris/src/config.rs` | `Config`, `ConfigBuilder`, `Exporter`, `Sampling`, and friends. |
 | `crates/iris/src/error.rs` | Typed `Error` enum (thiserror). |
-| `crates/iris/src/greeting.rs` | One example feature: `greet()` builds a `Greeting`. |
+| `crates/iris/src/guard.rs` | `Guard`: flush, sync shutdown, async shutdown, drop. |
+| `crates/iris/src/init.rs` | `init_with_config` and `ConfigBuilder::init`. |
+| `crates/iris/src/transport.rs` | OTLP exporter construction (HTTP, gRPC, JSON). |
+| `crates/iris/src/tracing.rs` | Tracer provider and sampling. |
+| `crates/iris/src/metrics.rs` | `Metrics` handle and instruments. |
+| `crates/iris/src/logs.rs` | Logger provider. |
+| `crates/iris/src/span.rs` | `SpanExt`, `InstrumentedResult`, `TimingContext`. |
+| `crates/iris/src/filter.rs` | `EnvFilter` building, `FilterBuilder`. |
+| `crates/iris/src/redaction.rs` | `Redactor` trait (built-ins arrive in v1.1). |
 | `crates/iris/tests/` | Integration tests, through the public API. |
 | `crates/iris/examples/` | Runnable usage examples. |
-| `scripts/rename.sh` | Rename the template to your crate name. |
 
 Dependencies are declared once in the root `Cargo.toml`
 `[workspace.dependencies]` and inherited by member crates. Features are
-configured there only. The template starts with exactly one external
-dependency: `thiserror`.
+configured there only.
 
 ## Requirements
 
@@ -41,7 +50,6 @@ dependency: `thiserror`.
 ```bash
 git clone https://github.com/auricvex/iris.git
 cd iris
-scripts/rename.sh my-cool-lib   # optional, but do it first
 
 just setup        # toolchains, clippy
 just ci           # full verification gate: fmt-check, clippy, test, doc
@@ -52,31 +60,70 @@ cargo run -p iris --example basic
 ## Usage
 
 ```rust
-use iris::greet;
+use iris::Config;
 
-let greeting = greet("Ade")?;
-assert_eq!(greeting.message(), "Hello, Ade!");
+let mut guard = Config::builder()
+    .service_name("my-service")
+    .service_version("1.0.0")
+    .environment("production")
+    .exporter(
+        iris::Exporter::builder()
+            .endpoint("https://otel.example.com:4318")
+            .bearer_token("...")
+            .build(),
+    )
+    .tracing(
+        iris::TracingConfig::builder()
+            .sampling(iris::Sampling::trace_id_ratio(0.1))
+            .build(),
+    )
+    .allow_crate("my_service")
+    .init()?;
+
+tracing::info!("Hello from my-service!");
+
+if let Some(metrics) = guard.metrics() {
+    metrics.counter("requests_total").add(1, &[]);
+}
+
+guard.shutdown()?;
 ```
 
-`greet` trims the name first and returns `Err(Error::EmptyName)` for an
-empty or whitespace-only name — invalid input is a typed error, never a
-panic. See the crate docs (`cargo doc --open`) for the full API.
+`init()` is synchronous: the default path needs no async runtime. With
+no endpoint configured, init still succeeds with console-only output and
+logs one clear line saying telemetry is not being exported — iris never
+sends anything to the spec's `localhost:4318` default silently. A second
+`init()` returns `Err(Error::SubscriberAlreadySet)` instead of panicking.
 
-## Renaming
+See the crate docs (`cargo doc --open`) for the full API.
 
-The template is named `iris` everywhere — crate name,
-docs, repository URL, and directory. Rename it in one step:
+## Features
 
-```bash
-scripts/rename.sh my-cool-lib
-```
+| Feature | Default | Enables |
+|---|---|---|
+| `traces` | yes | Trace export, `tracing-opentelemetry` layer |
+| `logs` | yes | Log export via OTLP, appender bridge |
+| `metrics` | yes | Metrics export, OTel instruments |
+| `otlp-http` | yes | OTLP/HTTP+protobuf, blocking reqwest, no tokio |
+| `otlp-grpc` | no | OTLP/gRPC via tonic (pulls tokio) |
+| `otlp-json` | no | OTLP/HTTP+JSON |
+| `tokio` | no | `shutdown_async`, gRPC runtime support |
 
-That replaces the kebab-case name, the snake-case name
-(`iris` → `my_cool_lib`), the title-case name, the
-`auricvex/iris` repository path, and renames
-`crates/iris` to `crates/my-cool-lib`. It refuses to run
-with no argument or if the target directory already exists. Run it before
-you add your own code, and run `just ci` after it.
+`--no-default-features` still builds.
+
+## Configuration
+
+Precedence is builder > environment variables > defaults. The
+environment takes the standard `OTEL_*` variables
+(`OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`,
+`OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_HEADERS`,
+`OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_TRACES_SAMPLER` and
+`OTEL_TRACES_SAMPLER_ARG` in this milestone; the full set arrives in
+MS2). Bad values fail `build()`/`init()` with a typed error naming the
+variable — never a panic, never silently sampling everything.
+
+`RUST_LOG` filters logs and console output only; the sampler filters
+traces. The two never empty each other.
 
 ## Development
 
@@ -109,8 +156,9 @@ a version, or a push of a `v*` tag. It verifies the version matches the
 workspace version, runs tests and clippy, runs `cargo package`, publishes
 each publishable member to crates.io in dependency order, and creates the
 GitHub Release. It needs a `CARGO_REGISTRY_TOKEN` secret
-(a crates.io API token). See `AGENTS.md` §11 for the version-bump
-procedure: workspace version, `CHANGELOG.md`, and tag, in one commit.
+(a crates.io API token), added when publishing becomes real (MS6). See
+`AGENTS.md` §11 for the version-bump procedure: workspace version,
+`CHANGELOG.md`, and tag, in one commit.
 
 ## Scaling
 

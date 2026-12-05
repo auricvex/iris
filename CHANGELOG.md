@@ -7,20 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-05
-
 ### Added
 
-- Initial release of the Rust library template: a workspace with a single
-  publishable library crate (`iris`), with a small real
-  API (`greet` / `Greeting` / `Error`) as the example feature.
-- Strict quality setup inherited from the hexagonal template: nightly
-  rustfmt, pedantic clippy with deny-level lints, `missing_docs` deny,
-  `unsafe_code` forbid, `just ci` gate, cargo-deny license checks, and
-  cargo-audit.
-- MSRV 1.85 (the edition-2024 minimum), checked in CI.
-- Per-stage GitHub workflows (Check, Test, Docs, Audit, Release) and
-  Dependabot for cargo and GitHub Actions.
-- `scripts/rename.sh` to rename the template to a new crate name.
-- Scaling guidelines in `AGENTS.md` §9: when to split a crate, when not
-  to, and how to do it.
+- MS1 foundation (issues #1–#4, #17): single-crate layout
+  (`crates/iris`) with `Config` / `ConfigBuilder` / `Guard` / `Error`,
+  sync `init()`, and the OpenTelemetry Rust SDK 0.33.1 pinned exactly.
+- One-call `init()` + builder returning a shutdown `Guard`: idempotent
+  sync `shutdown()`, `shutdown_async()` behind the `tokio` feature,
+  `flush()` across all three providers, best-effort flush on drop, and
+  `Err(Error::SubscriberAlreadySet)` on a second `init()` instead of a
+  panic.
+- Traces, metrics, and logs, each independently enableable; OTLP/HTTP
+  +protobuf by default (no tokio required), OTLP/gRPC and OTLP/HTTP+JSON
+  as features.
+- `tracing` bridge (`#[instrument]` works unchanged) and `log` bridge,
+  with `tracing-opentelemetry` 0.34.0 paired by iris.
+- `SpanExt`, `InstrumentedResult`, `TimingContext`, `try_record!` /
+  `try_record_return!`, and `FilterBuilder`, carried over from otel-rs.
+- `Redactor` trait (built-in patterns arrive in v1.1).
+- Send-nothing-until-an-endpoint-is-set: with no endpoint configured,
+  init succeeds with console-only output and logs one clear line.
+- Full `ParentBased` sampling with all five branches configurable.
+- Doc examples that run, unit tests, and integration tests including an
+  end-to-end init test against a fake OTLP/HTTP collector.
+- Repo topics: rust, observability, opentelemetry, tracing, metrics,
+  logging.

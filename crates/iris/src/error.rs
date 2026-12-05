@@ -1,27 +1,103 @@
 //! Typed errors returned by this library.
 //!
 //! Failures are modelled as types, never as panics or stringly-typed
-//! errors: callers match on [`enum@Error`] and decide what to do. Add a variant
-//! here — with a doc comment — whenever a public function gains a new
-//! failure mode.
+//! errors: callers match on [`enum@Error`] and decide what to do. Add a
+//! variant here — with a doc comment — whenever a public function gains a
+//! new failure mode.
 
 use thiserror::Error;
 
-/// Errors that can occur when building a [`Greeting`](crate::Greeting).
+/// Errors that can occur when configuring or initializing iris.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum Error {
-    /// The supplied name was empty, or contained only whitespace, after
-    /// trimming.
-    #[error("name must not be empty")]
-    EmptyName,
+    /// Invalid configuration: names the bad variable or field and why
+    /// its value was rejected.
+    #[error("invalid config for {variable}: {reason}")]
+    InvalidConfig {
+        /// The environment variable or configuration field that was invalid.
+        variable: &'static str,
+        /// Why the value was rejected.
+        reason: String,
+    },
+    /// The OTLP exporter could not be built from the supplied configuration.
+    #[error("failed to build exporter: {0}")]
+    ExporterBuild(String),
+    /// Initialization of the observability stack failed.
+    #[error("initialization failed: {0}")]
+    Initialization(String),
+    /// A tracing subscriber was already set globally; only one can exist.
+    #[error("tracing subscriber already initialized — only one can be set globally")]
+    SubscriberAlreadySet,
+    /// Shutdown (or the final flush) failed with the first export error.
+    #[error("shutdown failed: {0}")]
+    Shutdown(String),
 }
+
+impl Error {
+    /// Create an invalid-configuration error naming the bad variable.
+    #[must_use]
+    pub fn invalid_config(variable: &'static str, reason: impl Into<String>) -> Self {
+        Self::InvalidConfig { variable, reason: reason.into() }
+    }
+
+    /// Create an exporter-build error.
+    #[must_use]
+    pub fn exporter_build(msg: impl Into<String>) -> Self {
+        Self::ExporterBuild(msg.into())
+    }
+
+    /// Create an initialization error.
+    #[must_use]
+    pub fn initialization(msg: impl Into<String>) -> Self {
+        Self::Initialization(msg.into())
+    }
+
+    /// Create a shutdown error.
+    #[must_use]
+    pub fn shutdown(msg: impl Into<String>) -> Self {
+        Self::Shutdown(msg.into())
+    }
+}
+
+/// Result type alias for iris operations.
+pub type Result<T> = std::result::Result<T, Error>;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn empty_name_displays_its_message() {
-        assert_eq!(Error::EmptyName.to_string(), "name must not be empty");
+    fn invalid_config_displays_variable_and_reason() {
+        let err = Error::invalid_config("OTEL_EXPORTER_OTLP_PROTOCOL", "unknown protocol");
+        assert_eq!(
+            err.to_string(),
+            "invalid config for OTEL_EXPORTER_OTLP_PROTOCOL: unknown protocol"
+        );
+    }
+
+    #[test]
+    fn exporter_build_displays_message() {
+        assert_eq!(
+            Error::exporter_build("no endpoint").to_string(),
+            "failed to build exporter: no endpoint"
+        );
+    }
+
+    #[test]
+    fn initialization_displays_message() {
+        assert_eq!(Error::initialization("boom").to_string(), "initialization failed: boom");
+    }
+
+    #[test]
+    fn subscriber_already_set_displays_message() {
+        assert_eq!(
+            Error::SubscriberAlreadySet.to_string(),
+            "tracing subscriber already initialized — only one can be set globally"
+        );
+    }
+
+    #[test]
+    fn shutdown_displays_message() {
+        assert_eq!(Error::shutdown("flush failed").to_string(), "shutdown failed: flush failed");
     }
 }
