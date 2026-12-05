@@ -1,0 +1,27 @@
+[package]
+name = "rust-library-template"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description.workspace = true
+authors.workspace = true
+# No homepage field: cargo treats it as redundant with repository,
+# which is the canonical URL for this crate.
+repository.workspace = true
+documentation.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+# Features start empty on purpose: the default feature set is minimal, and
+# every new feature is a new module plus an optional dependency (see
+# AGENTS.md §10). Do not add a speculative feature here.
+[features]
+default = []
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true
