@@ -32,3 +32,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   end-to-end init test against a fake OTLP/HTTP collector.
 - Repo topics: rust, observability, opentelemetry, tracing, metrics,
   logging.
+
+### MS2 configuration (issues #5–#8)
+
+- Full `OTEL_*` env-var set with builder > env > defaults precedence
+  and typed `Error::InvalidConfig` naming the bad variable: identity
+  (`OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`,
+  `OTEL_SDK_DISABLED`), generic + per-signal OTLP exporter settings
+  (endpoint, headers, protocol, timeout, compression), signal
+  selection (`OTEL_{TRACES,METRICS,LOGS}_EXPORTER`: `otlp` / `console` /
+  `none`, plus `prometheus` for metrics), sampling, propagation,
+  batching, metric interval, and span limits. `RUST_LOG` still only
+  filters logs/console output.
+- Sampling: `parentbased_always_off` and a custom `ShouldSample` hook
+  (`TracingConfigBuilder::custom_sampler`); `jaeger_remote` /
+  `parentbased_jaeger_remote` are rejected with a typed error, and
+  sampler ratios are validated to `0.0..=1.0` at parse time.
+  `ShouldSample`, `SamplingResult`, and `SamplingDecision` are
+  re-exported from the iris root.
+- Propagation: default W3C TraceContext + Baggage composite, with
+  opt-in legacy B3 / B3-multi / Jaeger / X-Ray (Jaeger ported in-crate —
+  upstream has no 0.33-compatible release); baggage limits (8192 bytes,
+  64 entries) enforced by the SDK on extraction.
+- Resource detection: env, host, OS, process, container, and Kubernetes
+  detectors on by default (best-effort, never failing init);
+  `service.instance.id` generated (UUID v4) when unset; a
+  `ConfigBuilder::resource_detector` hook for extra attributes. No cloud
+  detectors (Collector-side, N5).
+- `Compression` (`gzip` / `none`) and `ExporterKind` (`otlp` / `console` /
+  `none` / `prometheus`) types; per-signal exporter overrides; gzip
+  support enabled for HTTP and gRPC transports.
+- Known gaps (documented in the README): `OTEL_BLRP_EXPORT_TIMEOUT`,
+  `OTEL_METRIC_EXPORT_TIMEOUT`,
+  `OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT`, and
+  `OTEL_METRICS_EXEMPLAR_FILTER` are validated but not wired (SDK 0.33
+  exposes no API for them); `OTEL_BSP_EXPORT_TIMEOUT` and
+  `OTEL_BSP_MAX_CONCURRENT_EXPORTS` are validated but not applied (their
+  setters are gated behind the SDK's experimental async-runtime batch
+  processor). OTLP/gRPC requires a running Tokio runtime at
+  exporter-build time — without one `init()` fails with a typed error
+  instead of panicking.

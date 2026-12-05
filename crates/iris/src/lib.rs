@@ -51,8 +51,31 @@
 //!
 //! Precedence is builder > environment variables > defaults. The builder
 //! takes a [`Config`], the environment takes the standard `OTEL_*`
-//! variables (a config file loader arrives in v1.1), and the defaults are
-//! all three signals over OTLP/HTTP+protobuf.
+//! variables, and the defaults are all three signals over OTLP/HTTP+protobuf.
+//! A config file loader arrives in v1.1 (S1) as
+//! `ConfigBuilder::from_file`, slotting between env vars and defaults.
+//!
+//! The environment covers identity (`OTEL_SERVICE_NAME`,
+//! `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SDK_DISABLED`), exporters (generic
+//! `OTEL_EXPORTER_OTLP_*` plus per-signal `OTEL_EXPORTER_OTLP_{TRACES,
+//! METRICS,LOGS}_*` and `OTEL_{TRACES,METRICS,LOGS}_EXPORTER`),
+//! sampling (`OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG`),
+//! propagation (`OTEL_PROPAGATORS`, default `tracecontext,baggage`),
+//! batching (`OTEL_BSP_*`, `OTEL_BLRP_*`), metrics
+//! (`OTEL_METRIC_EXPORT_INTERVAL`), and span limits (`OTEL_SPAN_*_LIMIT`,
+//! `OTEL_ATTRIBUTE_COUNT_LIMIT`). A bad value fails `build()`/`init()`
+//! with a typed error naming the variable — never a panic, never a
+//! silent fallback. Four spec variables are not honoured because SDK
+//! 0.33 exposes no way to wire them: `OTEL_BLRP_EXPORT_TIMEOUT`,
+//! `OTEL_METRIC_EXPORT_TIMEOUT`,
+//! `OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT`, and
+//! `OTEL_METRICS_EXEMPLAR_FILTER`.
+//!
+//! Resources are detected best-effort at init (env, host, OS, process,
+//! container, Kubernetes) and never fail init; `service.name` is
+//! required and comes from the builder or the environment, never from a
+//! hardcoded default in code, and `service.instance.id` is generated
+//! when unset.
 //!
 //! # Features
 //!
@@ -64,9 +87,9 @@
 //! # Layout
 //!
 //! `lib.rs` is a facade: docs plus re-exports. The real code lives in one
-//! module per concern (`config`, `transport`, `tracing`, `metrics`,
-//! `logs`, `span`, `filter`, `redaction`, `guard`, `init`), and a crate is
-//! only split out when a trigger fires (see `AGENTS.md` §9).
+//! module per concern (`config`, `env`, `transport`, `tracing`, `metrics`,
+//! `logs`, `span`, `filter`, `redaction`, `guard`, `init`, `propagate`),
+//! and a crate is only split out when a trigger fires (see `AGENTS.md` §9).
 
 pub mod config;
 pub(crate) mod env;
@@ -74,6 +97,8 @@ pub mod error;
 pub mod filter;
 pub mod guard;
 pub(crate) mod init;
+#[cfg(feature = "traces")]
+pub(crate) mod propagate;
 #[cfg(feature = "traces")]
 #[macro_use]
 pub mod macros;
@@ -96,9 +121,9 @@ pub(crate) mod transport;
 // it directly to name the types in iris's public API (meters,
 // instruments, `KeyValue`).
 pub use config::{
-    Config, ConfigBuilder, Credentials, Exporter, ExporterBuilder, Format, Level, LogsConfig,
-    LogsConfigBuilder, MetricsConfig, MetricsConfigBuilder, ParentBased, Protocol, Sampling,
-    TracingConfig, TracingConfigBuilder,
+    Compression, Config, ConfigBuilder, Credentials, Exporter, ExporterBuilder, ExporterKind,
+    Format, Level, LogsConfig, LogsConfigBuilder, MetricsConfig, MetricsConfigBuilder, ParentBased,
+    Propagator, Protocol, Sampling, TracingConfig, TracingConfigBuilder,
 };
 pub use error::{Error, Result};
 pub use filter::FilterBuilder;
@@ -107,6 +132,11 @@ pub use init::init_with_config;
 #[cfg(feature = "metrics")]
 pub use metrics::Metrics;
 pub use opentelemetry;
+// Re-exported so a custom sampler can be written against iris alone:
+// implement `ShouldSample` and pass it to
+// `TracingConfigBuilder::custom_sampler`. These are the only SDK types
+// in iris's public API; everything else stays behind the facade.
+pub use opentelemetry_sdk::trace::{SamplingDecision, SamplingResult, ShouldSample};
 pub use redaction::Redactor;
 #[cfg(feature = "traces")]
 pub use span::{InstrumentedResult, SpanExt, TimingContext};

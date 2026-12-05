@@ -8,24 +8,32 @@
 //! and applied as defaults that builder methods can override; a bad
 //! env var value fails [`ConfigBuilder::build`] with an error naming
 //! the variable instead of being silently ignored.
+//!
+//! A config *file* loader is not built yet: it arrives in v1.1 (S1) as
+//! `ConfigBuilder::from_file`, slotting between environment variables
+//! and defaults in the precedence above, without changing `build()`.
 
+pub(crate) mod batch;
 pub mod builder;
 pub mod credentials;
 pub mod exporter;
 pub mod level;
+pub mod propagation;
 pub mod protocol;
+pub(crate) mod resolve;
 pub mod sampling;
 pub mod signals;
 
 pub use builder::ConfigBuilder;
 pub use credentials::Credentials;
-pub use exporter::{Exporter, ExporterBuilder};
+pub use exporter::{Compression, Exporter, ExporterBuilder};
 pub use level::{Format, Level};
+pub use propagation::Propagator;
 pub use protocol::Protocol;
 pub use sampling::{ParentBased, Sampling};
 pub use signals::{
-    LogsConfig, LogsConfigBuilder, MetricsConfig, MetricsConfigBuilder, TracingConfig,
-    TracingConfigBuilder,
+    ExporterKind, LogsConfig, LogsConfigBuilder, MetricsConfig, MetricsConfigBuilder,
+    TracingConfig, TracingConfigBuilder,
 };
 
 /// Resolved configuration for the observability stack.
@@ -49,10 +57,12 @@ pub struct Config {
     pub(crate) exporter: Option<Exporter>,
     /// `Some(config)` = tracing enabled, `None` = disabled.
     pub(crate) tracing: Option<TracingConfig>,
-    /// Whether OTLP log export is enabled.
-    pub(crate) logging: bool,
+    /// `Some(config)` = log export enabled, `None` = disabled.
+    pub(crate) logs: Option<LogsConfig>,
     /// `Some(config)` = metrics enabled, `None` = disabled.
     pub(crate) metrics: Option<MetricsConfig>,
+    /// Context propagators, in order (default `TraceContext` + `Baggage`).
+    pub(crate) propagators: Vec<Propagator>,
     pub(crate) enable_console_output: bool,
     pub(crate) log_level: Level,
     pub(crate) output_format: Format,
@@ -71,8 +81,9 @@ impl Default for Config {
             service_instance_id: None,
             exporter: None,
             tracing: Some(TracingConfig::default()),
-            logging: true,
+            logs: Some(LogsConfig::default()),
             metrics: Some(MetricsConfig::default()),
+            propagators: vec![Propagator::TraceContext, Propagator::Baggage],
             enable_console_output: true,
             log_level: Level::Info,
             output_format: Format::Pretty,
@@ -101,8 +112,9 @@ mod tests {
         assert_eq!(config.service_name, "unknown-service");
         assert!(config.exporter.is_none());
         assert!(config.tracing.is_some());
-        assert!(config.logging);
+        assert!(config.logs.is_some());
         assert!(config.metrics.is_some());
+        assert_eq!(config.propagators, vec![Propagator::TraceContext, Propagator::Baggage]);
         assert!(config.enable_console_output);
     }
 
@@ -152,9 +164,9 @@ mod tests {
     #[test]
     fn builder_disable_and_enable_logging() {
         let config = Config::builder().disable_logging().build().unwrap();
-        assert!(!config.logging);
-        let config = Config::builder().logs(LogsConfig).build().unwrap();
-        assert!(config.logging);
+        assert!(config.logs.is_none());
+        let config = Config::builder().logs(LogsConfig::builder().build()).build().unwrap();
+        assert!(config.logs.is_some());
     }
 
     #[test]

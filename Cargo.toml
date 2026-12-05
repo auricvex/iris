@@ -35,6 +35,14 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "traci
 tracing-opentelemetry = { version = "=0.34.0" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 tonic = { version = "0.14", features = ["tls-webpki-roots"] }
+# MS2: resource detectors (env/host/OS/process/container/K8s), legacy
+# propagators (B3 via Zipkin, X-Ray via AWS), and UUID generation for
+# `service.instance.id`. All are optional, enabled by the signal features
+# in `crates/iris/Cargo.toml`; the OTel family stays pinned exactly.
+opentelemetry-resource-detectors = { version = "=0.13.1" }
+opentelemetry-zipkin = { version = "=0.33.0", default-features = false }
+opentelemetry-aws = { version = "=0.22.0", default-features = false, features = ["trace"] }
+uuid = { version = "1", features = ["v4"] }
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }

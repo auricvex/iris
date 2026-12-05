@@ -113,17 +113,78 @@ See the crate docs (`cargo doc --open`) for the full API.
 
 ## Configuration
 
-Precedence is builder > environment variables > defaults. The
-environment takes the standard `OTEL_*` variables
-(`OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`,
-`OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_HEADERS`,
-`OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_TRACES_SAMPLER` and
-`OTEL_TRACES_SAMPLER_ARG` in this milestone; the full set arrives in
-MS2). Bad values fail `build()`/`init()` with a typed error naming the
-variable — never a panic, never silently sampling everything.
+Precedence is builder > environment variables > defaults. A config
+file loader arrives in v1.1 (S1) as `ConfigBuilder::from_file`,
+slotting between env vars and defaults. Bad values fail
+`build()`/`init()` with a typed error naming the variable — never a
+panic, never silently sampling everything.
 
 `RUST_LOG` filters logs and console output only; the sampler filters
 traces. The two never empty each other.
+
+### Environment variables
+
+| Group | Variables |
+|---|---|
+| Identity | `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SDK_DISABLED` |
+| Exporters (generic) | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_COMPRESSION` |
+| Exporters (per signal) | `OTEL_EXPORTER_OTLP_{TRACES,METRICS,LOGS}_{ENDPOINT,HEADERS,PROTOCOL,TIMEOUT,COMPRESSION}` |
+| Signal selection | `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` (`otlp` / `console` / `none`; `prometheus` also for metrics — scrape rendering arrives in MS4) |
+| Sampling | `OTEL_TRACES_SAMPLER` (`always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`; `jaeger_remote` is rejected), `OTEL_TRACES_SAMPLER_ARG` |
+| Propagation | `OTEL_PROPAGATORS` (default `tracecontext,baggage`; also `b3`, `b3multi`, `jaeger`, `xray`, `none`) |
+| Batching | `OTEL_BSP_SCHEDULE_DELAY`, `OTEL_BSP_EXPORT_TIMEOUT`, `OTEL_BSP_MAX_QUEUE_SIZE`, `OTEL_BSP_MAX_EXPORT_BATCH_SIZE`, `OTEL_BSP_MAX_CONCURRENT_EXPORTS`, `OTEL_BLRP_SCHEDULE_DELAY`, `OTEL_BLRP_MAX_QUEUE_SIZE`, `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE`, `OTEL_METRIC_EXPORT_INTERVAL` |
+| Span limits | `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT`, `OTEL_SPAN_EVENT_COUNT_LIMIT`, `OTEL_SPAN_LINK_COUNT_LIMIT`, `OTEL_ATTRIBUTE_COUNT_LIMIT` |
+
+A builder-set value always wins over its env var, including a bad env
+value. Per-signal exporter settings override the generic ones; a
+per-signal `none` disables only that signal. `OTEL_SDK_DISABLED=true`
+disables signals that are builder-unset; an explicitly built sub-config
+wins over it.
+
+### Sampling
+
+Default is `parentbased_always_on`. A custom sampler can be plugged in
+with `TracingConfigBuilder::custom_sampler(Box<dyn ShouldSample>)` — it
+takes precedence over any `Sampling` strategy. `ShouldSample`,
+`SamplingResult`, and `SamplingDecision` are re-exported from the iris
+root so no direct SDK dependency is needed. Rule-based sampling arrives
+in v1.1 (S4).
+
+### Propagation
+
+Default is the W3C TraceContext + Baggage composite. B3, B3-multi,
+Jaeger, and X-Ray are opt-in legacy formats for interop with older
+systems. Baggage limits (8192 bytes total, 64 entries) are enforced by
+the SDK on extraction — an over-limit header is dropped whole. Never
+put PII or secrets in baggage: it travels in headers, any hop can read
+it, and it is not encrypted.
+
+### Resource detection
+
+At init, the env, host, OS, process, container, and Kubernetes
+detectors run best-effort and never fail init; explicit attributes win
+on conflicts. `service.name` is required and comes from the builder or
+the environment, never from a hardcoded default. `service.instance.id`
+is generated (UUID v4) when unset. A custom detector hook is available
+as `ConfigBuilder::resource_detector(|| vec![...])`. Cloud detectors
+(AWS/GCP/Azure) are Collector-side and deliberately absent.
+
+### Known gaps
+
+Four spec variables are parsed and validated but cannot be wired,
+because SDK 0.33 exposes no way to apply them: `OTEL_BLRP_EXPORT_TIMEOUT`
+(the log batch timeout setter is cfg-gated behind an experimental
+async-log-processor feature), `OTEL_METRIC_EXPORT_TIMEOUT` (the periodic
+reader has no timeout setter), `OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT`
+(no such field in SDK `SpanLimits`), and `OTEL_METRICS_EXEMPLAR_FILTER`
+(no exemplar-filter API in the SDK). `OTEL_BSP_EXPORT_TIMEOUT` and
+`OTEL_BSP_MAX_CONCURRENT_EXPORTS` are likewise validated but not
+applied: the SDK gates their setters behind the experimental
+async-runtime batch processor, and the thread-based processor iris uses
+ignores both fields. OTLP/gRPC additionally requires a running Tokio
+runtime at exporter-build time (tonic spawns on it); without one,
+`init()` fails with a typed error instead of panicking — use
+HTTP+protobuf/JSON, or call `init()` from within a Tokio runtime.
 
 ## Development
 

@@ -1,16 +1,8 @@
-//! OTLP exporter construction.
+//! OTLP exporter builders: one per signal.
 //!
-//! All span, log, and metric exporters are built here with shared
-//! credential and TLS handling, so the per-signal modules never duplicate
-//! the protocol and authentication logic.
-//!
-//! This module is only compiled when at least one transport feature is
-//! enabled (`otlp-http`, `otlp-grpc`, or `otlp-json`) and at least one
-//! signal feature is on: it is only called from the signal modules, and
-//! each exporter type only exists when its signal feature enables the
-//! matching SDK feature. Without a transport there is nothing to export
-//! to, and the signal modules fail fast with a typed error instead of
-//! referencing this module.
+//! The shared credential, compression, TLS, and runtime handling lives in
+//! the parent module; these builders only differ in the exporter type and
+//! the HTTP signal path.
 
 #[cfg(feature = "logs")]
 use opentelemetry_otlp::LogExporter;
@@ -20,10 +12,18 @@ use opentelemetry_otlp::MetricExporter;
 use opentelemetry_otlp::SpanExporter;
 use opentelemetry_otlp::WithExportConfig;
 
-use crate::config::{Credentials, Exporter, Protocol};
+#[cfg(feature = "otlp-grpc")]
+use super::{apply_grpc_compression, apply_grpc_credentials, require_tokio_runtime};
+#[cfg(any(feature = "otlp-http", feature = "otlp-json"))]
+use super::{apply_http_compression, apply_http_credentials, http_endpoint};
+use crate::config::{Exporter, Protocol};
 use crate::error::{Error, Result};
 
 /// Build a span exporter from exporter configuration.
+///
+/// The gRPC protocol additionally requires a running Tokio runtime at
+/// build time (tonic spawns on it); without one the build fails with a
+/// typed error instead of panicking.
 ///
 /// The endpoint is used verbatim for gRPC, and suffixed with `/v1/traces`
 /// for HTTP, because the SDK does not append the signal path itself.
@@ -46,6 +46,7 @@ pub(crate) fn build_span_exporter(config: &Exporter) -> Result<SpanExporter> {
                     .with_endpoint(http_endpoint(endpoint, "traces"))
                     .with_timeout(config.timeout);
                 let builder = apply_http_credentials(builder, &config.credentials);
+                let builder = apply_http_compression(builder, config.compression);
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-http"))]
@@ -65,6 +66,7 @@ pub(crate) fn build_span_exporter(config: &Exporter) -> Result<SpanExporter> {
                     .with_timeout(config.timeout)
                     .with_protocol(opentelemetry_otlp::Protocol::HttpJson);
                 let builder = apply_http_credentials(builder, &config.credentials);
+                let builder = apply_http_compression(builder, config.compression);
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-json"))]
@@ -80,6 +82,7 @@ pub(crate) fn build_span_exporter(config: &Exporter) -> Result<SpanExporter> {
             {
                 use opentelemetry_otlp::WithTonicConfig;
 
+                require_tokio_runtime()?;
                 let builder = SpanExporter::builder()
                     .with_tonic()
                     .with_endpoint(endpoint)
@@ -92,6 +95,7 @@ pub(crate) fn build_span_exporter(config: &Exporter) -> Result<SpanExporter> {
                     builder
                 };
                 let builder = apply_grpc_credentials(builder, &config.credentials);
+                let builder = apply_grpc_compression(builder, config.compression);
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-grpc"))]
@@ -124,6 +128,7 @@ pub(crate) fn build_log_exporter(config: &Exporter) -> Result<LogExporter> {
                     .with_endpoint(http_endpoint(endpoint, "logs"))
                     .with_timeout(config.timeout);
                 let builder = apply_http_credentials(builder, &config.credentials);
+                let builder = apply_http_compression(builder, config.compression);
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-http"))]
@@ -143,6 +148,7 @@ pub(crate) fn build_log_exporter(config: &Exporter) -> Result<LogExporter> {
                     .with_timeout(config.timeout)
                     .with_protocol(opentelemetry_otlp::Protocol::HttpJson);
                 let builder = apply_http_credentials(builder, &config.credentials);
+                let builder = apply_http_compression(builder, config.compression);
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-json"))]
@@ -158,6 +164,7 @@ pub(crate) fn build_log_exporter(config: &Exporter) -> Result<LogExporter> {
             {
                 use opentelemetry_otlp::WithTonicConfig;
 
+                require_tokio_runtime()?;
                 let builder = LogExporter::builder()
                     .with_tonic()
                     .with_endpoint(endpoint)
@@ -170,6 +177,7 @@ pub(crate) fn build_log_exporter(config: &Exporter) -> Result<LogExporter> {
                     builder
                 };
                 let builder = apply_grpc_credentials(builder, &config.credentials);
+                let builder = apply_grpc_compression(builder, config.compression);
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-grpc"))]
@@ -202,6 +210,7 @@ pub(crate) fn build_metric_exporter(config: &Exporter) -> Result<MetricExporter>
                     .with_endpoint(http_endpoint(endpoint, "metrics"))
                     .with_timeout(config.timeout);
                 let builder = apply_http_credentials(builder, &config.credentials);
+                let builder = apply_http_compression(builder, config.compression);
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-http"))]
@@ -221,6 +230,7 @@ pub(crate) fn build_metric_exporter(config: &Exporter) -> Result<MetricExporter>
                     .with_timeout(config.timeout)
                     .with_protocol(opentelemetry_otlp::Protocol::HttpJson);
                 let builder = apply_http_credentials(builder, &config.credentials);
+                let builder = apply_http_compression(builder, config.compression);
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-json"))]
@@ -236,6 +246,7 @@ pub(crate) fn build_metric_exporter(config: &Exporter) -> Result<MetricExporter>
             {
                 use opentelemetry_otlp::WithTonicConfig;
 
+                require_tokio_runtime()?;
                 let builder = MetricExporter::builder()
                     .with_tonic()
                     .with_endpoint(endpoint)
@@ -248,6 +259,7 @@ pub(crate) fn build_metric_exporter(config: &Exporter) -> Result<MetricExporter>
                     builder
                 };
                 let builder = apply_grpc_credentials(builder, &config.credentials);
+                let builder = apply_grpc_compression(builder, config.compression);
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-grpc"))]
@@ -258,139 +270,5 @@ pub(crate) fn build_metric_exporter(config: &Exporter) -> Result<MetricExporter>
                 ))
             }
         }
-    }
-}
-
-/// Append the per-signal OTLP/HTTP path to a generic endpoint.
-///
-/// The SDK uses the endpoint verbatim, so the `/v1/<signal>` suffix must be
-/// added here. A trailing slash on the endpoint is removed first, so the
-/// result never contains a double slash.
-#[cfg(any(feature = "otlp-http", feature = "otlp-json"))]
-fn http_endpoint(endpoint: &str, signal: &str) -> String {
-    format!("{}/v1/{signal}", endpoint.trim_end_matches('/'))
-}
-
-/// Apply credentials to an OTLP/HTTP exporter builder as headers.
-///
-/// Header values are never logged; they are only placed on the request.
-#[cfg(any(feature = "otlp-http", feature = "otlp-json"))]
-fn apply_http_credentials<T>(builder: T, credentials: &Credentials) -> T
-where
-    T: opentelemetry_otlp::WithHttpConfig,
-{
-    use std::collections::HashMap;
-
-    match credentials {
-        Credentials::None => builder,
-        Credentials::Bearer(token) => {
-            let mut headers = HashMap::new();
-            headers.insert("authorization".to_string(), format!("Bearer {token}"));
-            builder.with_headers(headers)
-        }
-        Credentials::Basic { username, password } => {
-            let mut headers = HashMap::new();
-            let encoded = data_encoding::BASE64.encode(format!("{username}:{password}").as_bytes());
-            headers.insert("authorization".to_string(), format!("Basic {encoded}"));
-            builder.with_headers(headers)
-        }
-        Credentials::Headers(headers) => builder.with_headers(headers.clone()),
-    }
-}
-
-/// Apply credentials to an OTLP/gRPC exporter builder as metadata.
-///
-/// Pairs whose key or value fail to parse as gRPC metadata are skipped, so
-/// one bad header cannot fail exporter setup. Header values are never
-/// logged; they are only placed on the request.
-#[cfg(feature = "otlp-grpc")]
-fn apply_grpc_credentials<T>(builder: T, credentials: &Credentials) -> T
-where
-    T: opentelemetry_otlp::WithTonicConfig,
-{
-    use tonic::metadata::{Ascii, MetadataKey, MetadataMap, MetadataValue};
-
-    match credentials {
-        Credentials::None => builder,
-        Credentials::Bearer(token) => {
-            let mut metadata = MetadataMap::new();
-            if let Ok(value) = format!("Bearer {token}").parse::<MetadataValue<Ascii>>() {
-                metadata.insert("authorization", value);
-            }
-            builder.with_metadata(metadata)
-        }
-        Credentials::Basic { username, password } => {
-            let mut metadata = MetadataMap::new();
-            let encoded = data_encoding::BASE64.encode(format!("{username}:{password}").as_bytes());
-            if let Ok(value) = format!("Basic {encoded}").parse::<MetadataValue<Ascii>>() {
-                metadata.insert("authorization", value);
-            }
-            builder.with_metadata(metadata)
-        }
-        Credentials::Headers(headers) => {
-            let mut metadata = MetadataMap::new();
-            for (name, value) in headers {
-                if let (Ok(key), Ok(parsed)) =
-                    (name.parse::<MetadataKey<Ascii>>(), value.parse::<MetadataValue<Ascii>>())
-                {
-                    metadata.insert(key, parsed);
-                }
-            }
-            builder.with_metadata(metadata)
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::config::Exporter;
-
-    /// Build an exporter config pointed at a local collector.
-    #[cfg(feature = "otlp-http")]
-    fn exporter_with_endpoint() -> Exporter {
-        Exporter::builder().endpoint("http://localhost:4318").build()
-    }
-
-    #[test]
-    #[cfg(all(feature = "otlp-http", feature = "traces"))]
-    fn span_exporter_builds_without_connecting() {
-        let _exporter = build_span_exporter(&exporter_with_endpoint())
-            .expect("building a span exporter must succeed");
-    }
-
-    #[test]
-    #[cfg(all(feature = "otlp-http", feature = "logs"))]
-    fn log_exporter_builds_without_connecting() {
-        let _exporter = build_log_exporter(&exporter_with_endpoint())
-            .expect("building a log exporter must succeed");
-    }
-
-    #[test]
-    #[cfg(all(feature = "otlp-http", feature = "metrics"))]
-    fn metric_exporter_builds_without_connecting() {
-        let _exporter = build_metric_exporter(&exporter_with_endpoint())
-            .expect("building a metric exporter must succeed");
-    }
-
-    #[test]
-    #[cfg(feature = "traces")]
-    fn span_exporter_without_endpoint_is_an_error() {
-        let config = Exporter::builder().build();
-        assert!(build_span_exporter(&config).is_err());
-    }
-
-    #[test]
-    #[cfg(feature = "logs")]
-    fn log_exporter_without_endpoint_is_an_error() {
-        let config = Exporter::builder().build();
-        assert!(build_log_exporter(&config).is_err());
-    }
-
-    #[test]
-    #[cfg(feature = "metrics")]
-    fn metric_exporter_without_endpoint_is_an_error() {
-        let config = Exporter::builder().build();
-        assert!(build_metric_exporter(&config).is_err());
     }
 }

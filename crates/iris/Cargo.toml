@@ -20,12 +20,12 @@ categories.workspace = true
 # `--no-default-features` must still build.
 [features]
 default = ["traces", "logs", "metrics", "otlp-http"]
-traces = ["dep:opentelemetry-otlp", "opentelemetry-otlp/trace", "dep:tracing-opentelemetry"]
-logs = ["dep:opentelemetry-otlp", "opentelemetry-otlp/logs", "dep:opentelemetry-appender-tracing"]
-metrics = ["dep:opentelemetry-otlp", "opentelemetry-otlp/metrics"]
-otlp-http = ["dep:opentelemetry-otlp", "opentelemetry-otlp/http-proto", "opentelemetry-otlp/reqwest-blocking-client", "dep:data-encoding"]
-otlp-grpc = ["tokio", "dep:tonic", "dep:opentelemetry-otlp", "opentelemetry-otlp/grpc-tonic", "opentelemetry-otlp/tls-roots", "opentelemetry-otlp/tls-ring", "opentelemetry_sdk/rt-tokio", "dep:data-encoding"]
-otlp-json = ["dep:opentelemetry-otlp", "opentelemetry-otlp/http-json", "dep:data-encoding"]
+traces = ["dep:opentelemetry-otlp", "opentelemetry-otlp/trace", "dep:tracing-opentelemetry", "dep:opentelemetry-resource-detectors", "dep:opentelemetry-zipkin", "dep:opentelemetry-aws", "dep:uuid"]
+logs = ["dep:opentelemetry-otlp", "opentelemetry-otlp/logs", "dep:opentelemetry-appender-tracing", "dep:opentelemetry-resource-detectors", "dep:uuid"]
+metrics = ["dep:opentelemetry-otlp", "opentelemetry-otlp/metrics", "dep:opentelemetry-resource-detectors", "dep:uuid"]
+otlp-http = ["dep:opentelemetry-otlp", "opentelemetry-otlp/http-proto", "opentelemetry-otlp/reqwest-blocking-client", "opentelemetry-otlp/gzip-http", "dep:data-encoding"]
+otlp-grpc = ["tokio", "dep:tonic", "dep:opentelemetry-otlp", "opentelemetry-otlp/grpc-tonic", "opentelemetry-otlp/gzip-tonic", "opentelemetry-otlp/tls-roots", "opentelemetry-otlp/tls-ring", "opentelemetry_sdk/rt-tokio", "dep:data-encoding"]
+otlp-json = ["dep:opentelemetry-otlp", "opentelemetry-otlp/http-json", "opentelemetry-otlp/gzip-http", "dep:data-encoding"]
 tokio = ["dep:tokio"]
 
 [dependencies]
@@ -40,6 +40,10 @@ tracing-subscriber.workspace = true
 tracing-opentelemetry = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tonic = { workspace = true, optional = true }
+opentelemetry-resource-detectors = { workspace = true, optional = true }
+opentelemetry-zipkin = { workspace = true, optional = true }
+opentelemetry-aws = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

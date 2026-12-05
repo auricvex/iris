@@ -1,5 +1,11 @@
 //! Sampling strategy for traces.
 
+use std::sync::Arc;
+
+use opentelemetry::trace::{Link, SpanKind, TraceId};
+use opentelemetry::{Context, KeyValue};
+use opentelemetry_sdk::trace::{SamplingResult, ShouldSample};
+
 /// Sampling strategy for traces.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Sampling {
@@ -85,10 +91,60 @@ impl ParentBased {
     pub fn new(root: Sampling) -> Self {
         Self { root: Box::new(root), ..Self::default() }
     }
+
+    /// Create a parent-based sampler that uses the same sampler for all
+    /// five branches. `all(Sampling::AlwaysOff)` is the spec's
+    /// `parentbased_always_off`.
+    #[must_use]
+    pub fn all(sampler: Sampling) -> Self {
+        Self {
+            root: Box::new(sampler.clone()),
+            remote_parent_sampled: Box::new(sampler.clone()),
+            remote_parent_not_sampled: Box::new(sampler.clone()),
+            local_parent_sampled: Box::new(sampler.clone()),
+            local_parent_not_sampled: Box::new(sampler),
+        }
+    }
+}
+
+/// A user-supplied sampler, held as a shared trait object.
+///
+/// Built by [`TracingConfigBuilder::custom_sampler`](super::TracingConfigBuilder::custom_sampler).
+/// It delegates every decision to the wrapped sampler, so any type that
+/// implements the SDK's [`ShouldSample`] trait (which requires `Clone`
+/// plus `Debug`) can be plugged in. When one is set it takes precedence
+/// over the [`Sampling`] strategy on the same tracing config.
+#[derive(Debug, Clone)]
+pub(crate) struct CustomSampler {
+    inner: Arc<dyn ShouldSample>,
+}
+
+impl CustomSampler {
+    /// Wrap a boxed sampler for storage on the tracing config.
+    pub(crate) fn new(sampler: Box<dyn ShouldSample>) -> Self {
+        Self { inner: Arc::from(sampler) }
+    }
+}
+
+impl ShouldSample for CustomSampler {
+    fn should_sample(
+        &self,
+        parent_context: Option<&Context>,
+        trace_id: TraceId,
+        name: &str,
+        span_kind: &SpanKind,
+        attributes: &[KeyValue],
+        links: &[Link],
+    ) -> SamplingResult {
+        self.inner.should_sample(parent_context, trace_id, name, span_kind, attributes, links)
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use opentelemetry::trace::TraceState;
+    use opentelemetry_sdk::trace::SamplingDecision;
+
     use super::*;
 
     #[test]
@@ -99,5 +155,74 @@ mod tests {
         assert_eq!(*parent.remote_parent_not_sampled, Sampling::AlwaysOff);
         assert_eq!(*parent.local_parent_sampled, Sampling::AlwaysOn);
         assert_eq!(*parent.local_parent_not_sampled, Sampling::AlwaysOff);
+    }
+
+    #[test]
+    fn parent_based_all_uses_one_sampler_everywhere() {
+        let parent = ParentBased::all(Sampling::AlwaysOff);
+        assert_eq!(*parent.root, Sampling::AlwaysOff);
+        assert_eq!(*parent.remote_parent_sampled, Sampling::AlwaysOff);
+        assert_eq!(*parent.remote_parent_not_sampled, Sampling::AlwaysOff);
+        assert_eq!(*parent.local_parent_sampled, Sampling::AlwaysOff);
+        assert_eq!(*parent.local_parent_not_sampled, Sampling::AlwaysOff);
+    }
+
+    /// A sampler that drops everything, used to exercise the custom hook.
+    #[derive(Debug, Clone)]
+    struct NeverSampler;
+
+    impl ShouldSample for NeverSampler {
+        fn should_sample(
+            &self,
+            _parent_context: Option<&Context>,
+            _trace_id: TraceId,
+            _name: &str,
+            _span_kind: &SpanKind,
+            _attributes: &[KeyValue],
+            _links: &[Link],
+        ) -> SamplingResult {
+            SamplingResult {
+                decision: SamplingDecision::Drop,
+                attributes: Vec::new(),
+                trace_state: TraceState::default(),
+            }
+        }
+    }
+
+    #[test]
+    fn custom_sampler_delegates_decisions() {
+        let sampler = CustomSampler::new(Box::new(NeverSampler));
+        let result = sampler.should_sample(
+            None,
+            TraceId::from(1_u128),
+            "test-span",
+            &SpanKind::Internal,
+            &[],
+            &[],
+        );
+        assert_eq!(result.decision, SamplingDecision::Drop);
+
+        // The wrapper is cheaply cloneable: boxing the clone consumes it
+        // by value, and the original is still usable afterwards.
+        let cloned = sampler.clone();
+        let boxed: Box<dyn ShouldSample> = Box::new(cloned);
+        let result = boxed.should_sample(
+            None,
+            TraceId::from(1_u128),
+            "test-span",
+            &SpanKind::Internal,
+            &[],
+            &[],
+        );
+        assert_eq!(result.decision, SamplingDecision::Drop);
+        let result = sampler.should_sample(
+            None,
+            TraceId::from(1_u128),
+            "test-span",
+            &SpanKind::Internal,
+            &[],
+            &[],
+        );
+        assert_eq!(result.decision, SamplingDecision::Drop);
     }
 }
