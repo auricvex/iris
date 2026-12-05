@@ -18,16 +18,17 @@ that never loses the final batch or deadlocks.
 | `Cargo.toml` | Workspace root: shared version, edition, MSRV, license, dependencies, lints. No `[package]`. |
 | `crates/iris` | The library: the only publishable crate to start. |
 | `crates/iris/src/lib.rs` | Facade only: crate docs + re-exports. |
-| `crates/iris/src/config.rs` | `Config`, `ConfigBuilder`, `Exporter`, `Sampling`, and friends. |
+| `crates/iris/src/config/` | `Config`, `ConfigBuilder`, `Exporter`, `Sampling`, and friends. |
 | `crates/iris/src/error.rs` | Typed `Error` enum (thiserror). |
 | `crates/iris/src/guard.rs` | `Guard`: flush, sync shutdown, async shutdown, drop. |
 | `crates/iris/src/init.rs` | `init_with_config` and `ConfigBuilder::init`. |
-| `crates/iris/src/transport.rs` | OTLP exporter construction (HTTP, gRPC, JSON). |
+| `crates/iris/src/transport/` | OTLP exporter construction (HTTP, gRPC, JSON). |
 | `crates/iris/src/tracing.rs` | Tracer provider and sampling. |
-| `crates/iris/src/metrics.rs` | `Metrics` handle and instruments. |
+| `crates/iris/src/metrics.rs` + `metrics/bridge.rs` | `Metrics` handle, instruments, `metrics`-crate recorder bridge. |
 | `crates/iris/src/logs.rs` | Logger provider. |
 | `crates/iris/src/span.rs` | `SpanExt`, `InstrumentedResult`, `TimingContext`. |
 | `crates/iris/src/filter.rs` | `EnvFilter` building, `FilterBuilder`. |
+| `crates/iris/src/propagate.rs` | Global propagator setup (TraceContext + Baggage, legacy opt-ins). |
 | `crates/iris/src/redaction.rs` | `Redactor` trait (built-ins arrive in v1.1). |
 | `crates/iris/tests/` | Integration tests, through the public API. |
 | `crates/iris/examples/` | Runnable usage examples. |
@@ -103,7 +104,7 @@ See the crate docs (`cargo doc --open`) for the full API.
 |---|---|---|
 | `traces` | yes | Trace export, `tracing-opentelemetry` layer |
 | `logs` | yes | Log export via OTLP, appender bridge |
-| `metrics` | yes | Metrics export, OTel instruments |
+| `metrics` | yes | Metrics export, OTel instruments + `metrics`-crate bridge |
 | `otlp-http` | yes | OTLP/HTTP+protobuf, blocking reqwest, no tokio |
 | `otlp-grpc` | no | OTLP/gRPC via tonic (pulls tokio) |
 | `otlp-json` | no | OTLP/HTTP+JSON |
@@ -169,6 +170,44 @@ is generated (UUID v4) when unset. A custom detector hook is available
 as `ConfigBuilder::resource_detector(|| vec![...])`. Cloud detectors
 (AWS/GCP/Azure) are Collector-side and deliberately absent.
 
+### Metrics
+
+`guard.metrics()` returns the `Metrics` handle: counters, gauges,
+histograms, and up-down counters (u64/i64/f64), observable variants
+with callbacks, and `*_builder` constructors for units and
+descriptions (use `s` for durations, per semconv). `Metrics::meter(name)`
+gives a named instrumentation scope; `bound_*` handles cache a fixed
+attribute set for hot paths. Views (`MetricsConfigBuilder::view`) select
+instruments and set attribute keys, aggregation, rename, and a per-stream
+cardinality limit (default 2000 distinct attribute combinations;
+overflow folds into one point marked `otel.metric.overflow=true`).
+Exemplars: SDK 0.33 exports none — there is no exemplar-filter API, so
+no filter is configurable; the policy (trace-based, only
+`trace_id`/`span_id`, at most 128 code points) is documented for when
+the SDK grows one. The `metrics` crate is bridged in: install the
+recorder with `Metrics::install_metrics_recorder(&metrics)` and existing
+`counter!`/`gauge!`/`histogram!` call sites work unchanged.
+
+### Logs
+
+Console output is JSON by default when stdout is not a TTY, pretty when
+it is; an explicitly configured `Format` always wins
+(`resolve_format(is_tty, configured)` exposes the rule). Every JSON line
+carries `trace_id` and `span_id` when the event is inside a span, and
+omits them otherwise. OTLP log export is unchanged.
+
+### Error recording
+
+`record_error(&err)` (or `SpanExt::record_error`) sets the span status
+to Error, adds a real OTel `exception` event (`exception.message`,
+`exception.type`, `exception.stacktrace` when supplied), and sets the
+`error.type` attribute. `InstrumentedResult`, `try_record!`, and
+`try_record_return!` delegate to it. Recording is span-only now: the
+old `tracing::error!` event is gone (it duplicated the exception as a
+second span event); log the error at the call site if it belongs in
+logs. The SDK enforces the span-event limit (128 by default,
+`OTEL_SPAN_EVENT_COUNT_LIMIT` / `span_event_count_limit` to change it).
+
 ### Known gaps
 
 Four spec variables are parsed and validated but cannot be wired,
@@ -177,7 +216,9 @@ because SDK 0.33 exposes no way to apply them: `OTEL_BLRP_EXPORT_TIMEOUT`
 async-log-processor feature), `OTEL_METRIC_EXPORT_TIMEOUT` (the periodic
 reader has no timeout setter), `OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT`
 (no such field in SDK `SpanLimits`), and `OTEL_METRICS_EXEMPLAR_FILTER`
-(no exemplar-filter API in the SDK). `OTEL_BSP_EXPORT_TIMEOUT` and
+(no exemplar-filter API in the SDK — all metric aggregators in
+SDK 0.33 hardcode empty exemplars, so no exemplar is ever exported,
+whatever the filter setting). `OTEL_BSP_EXPORT_TIMEOUT` and
 `OTEL_BSP_MAX_CONCURRENT_EXPORTS` are likewise validated but not
 applied: the SDK gates their setters behind the experimental
 async-runtime batch processor, and the thread-based processor iris uses

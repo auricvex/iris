@@ -185,7 +185,9 @@ impl ConfigBuilder {
         self
     }
 
-    /// Set the console output format.
+    /// Set the console output format. An explicitly set format always
+    /// wins; without this call the format is auto-detected at init
+    /// (pretty on a TTY, JSON otherwise).
     #[must_use]
     pub fn output_format(mut self, format: Format) -> Self {
         self.output_format = Some(format);
@@ -334,7 +336,7 @@ impl ConfigBuilder {
                 .unwrap_or_else(|| vec![Propagator::TraceContext, Propagator::Baggage]),
             enable_console_output: self.enable_console_output.unwrap_or(true),
             log_level: self.log_level.unwrap_or_default(),
-            output_format: self.output_format.unwrap_or_default(),
+            output_format: self.output_format,
             allowed_crates: self.allowed_crates,
             custom_filters: self.custom_filters,
             custom_attributes,

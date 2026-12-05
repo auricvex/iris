@@ -2,12 +2,86 @@
 //!
 //! Provides ergonomic helpers for recording errors, exceptions, and
 //! managing span status following OpenTelemetry semantic conventions.
+//!
+//! # How errors are recorded
+//!
+//! [`SpanExt::record_error`] and the free [`record_error`] function record
+//! an error on a span in three parts, all through the OpenTelemetry span
+//! API — not through `tracing` fields, which only stick when the field was
+//! declared on the span:
+//!
+//! * the span status is set to `Error`, with the error message as its
+//!   description;
+//! * a span event named `exception` is added, with the
+//!   `exception.message` and `exception.type` attributes (and
+//!   `exception.stacktrace` when the caller supplies one via
+//!   [`SpanExt::record_exception`]);
+//! * the `error.type` span attribute is set to the Rust type name of the
+//!   error.
+//!
+//! Recording goes through the `OTel` span API on purpose: the `exception`
+//! event is a real span event in the exported span data regardless of
+//! which `tracing` layers are installed. The SDK enforces the span-event
+//! limit on events added this way (128 per span by default, configurable
+//! per provider) — see the limit test in `tests/error_recording.rs`.
+//!
+//! Recording an error does **not** emit a log event. An earlier version of
+//! `record_error` emitted a `tracing::error!` event as well; that was
+//! removed because the OpenTelemetry layer turns every in-span tracing
+//! event into an extra span event (named after the call site), so one
+//! `record_error` call produced two span events — the real `exception`
+//! event plus a duplicate — and a log record the caller never asked for.
+//! Log the error yourself with `tracing::error!` if it should also appear
+//! in logs.
 
 use std::fmt::Display;
 
+use opentelemetry::KeyValue;
 use opentelemetry::trace::{Status, TraceContextExt};
 use tracing::Span;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
+
+/// Records an `exception` event on the OpenTelemetry span behind `span`,
+/// sets the span status to Error, and sets the `error.type` attribute.
+///
+/// All three writes go through the `OTel` span API, so the `exception`
+/// event is present in exported span data even when no `tracing` layer
+/// maps fields or events onto the span. The SDK drops events past the
+/// span-event limit instead of growing the span without bound.
+fn record_exception_event(span: &Span, error_type: &str, message: &str, stacktrace: Option<&str>) {
+    let context = span.context();
+    let otel_span = context.span();
+    otel_span.set_status(Status::error(message.to_string()));
+    otel_span.set_attribute(KeyValue::new("error.type", error_type.to_string()));
+    let mut attributes = vec![
+        KeyValue::new("exception.message", message.to_string()),
+        KeyValue::new("exception.type", error_type.to_string()),
+    ];
+    if let Some(stacktrace) = stacktrace {
+        attributes.push(KeyValue::new("exception.stacktrace", stacktrace.to_string()));
+    }
+    otel_span.add_event("exception", attributes);
+}
+
+/// Records an error on the current span.
+///
+/// The free-function form of [`SpanExt::record_error`]: same Error status,
+/// `exception` span event, and `error.type` attribute, recorded on
+/// [`Span::current`]. With no span current — or no subscriber installed —
+/// this is a no-op.
+///
+/// # Example
+///
+/// ```rust
+/// use iris::span::record_error;
+///
+/// // With no subscriber installed the current span is disabled, so the
+/// // recording is a no-op.
+/// record_error(&std::io::Error::other("boom"));
+/// ```
+pub fn record_error<E: Display>(error: &E) {
+    Span::current().record_error(error);
+}
 
 /// Extension trait for enhanced span operations.
 ///
@@ -23,9 +97,21 @@ use tracing_opentelemetry::OpenTelemetrySpanExt;
 /// ```
 pub trait SpanExt {
     /// Records an error on the span and sets its status to Error.
+    ///
+    /// Adds an `exception` span event (`exception.message` is the error's
+    /// `Display` text, `exception.type` is the Rust type name of `E`),
+    /// sets the span status to Error, and sets the `error.type` span
+    /// attribute. No log event is emitted — see the module docs.
+    ///
+    /// A stacktrace cannot be recovered from a [`Display`]-only error;
+    /// use [`SpanExt::record_exception`] when the caller has one.
     fn record_error<E: Display>(&self, error: &E);
 
     /// Records a structured exception following `OTel` semantic conventions.
+    ///
+    /// Same three writes as [`SpanExt::record_error`], but with the type,
+    /// message, and stacktrace supplied directly, so a stacktrace captured
+    /// by the caller is included as `exception.stacktrace` when `Some`.
     fn record_exception(&self, error_type: &str, message: &str, stacktrace: Option<&str>);
 
     /// Records a result — if `Err`, records the error on the span.
@@ -46,30 +132,13 @@ pub trait SpanExt {
 
 impl SpanExt for Span {
     fn record_error<E: Display>(&self, error: &E) {
-        let msg = error.to_string();
-        let ty = std::any::type_name::<E>();
-
-        self.set_error(&msg);
-        self.record("exception.message", msg.as_str());
-        self.record("exception.type", ty);
-        self.record("otel.status_code", "ERROR");
-
-        tracing::error!(
-            parent: self,
-            error.message = %msg,
-            error.type_name = %ty,
-            "Exception recorded on span"
-        );
+        let message = error.to_string();
+        let error_type = std::any::type_name::<E>();
+        record_exception_event(self, error_type, &message, None);
     }
 
     fn record_exception(&self, error_type: &str, message: &str, stacktrace: Option<&str>) {
-        self.set_error(message);
-        self.record("exception.type", error_type);
-        self.record("exception.message", message);
-        if let Some(st) = stacktrace {
-            self.record("exception.stacktrace", st);
-        }
-        self.record("otel.status_code", "ERROR");
+        record_exception_event(self, error_type, message, stacktrace);
     }
 
     fn record_result<T, E: Display>(&self, result: &Result<T, E>) -> &Self {

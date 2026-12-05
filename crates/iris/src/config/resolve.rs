@@ -84,6 +84,7 @@ pub(crate) fn metrics_from_env(
         export_interval: env.metric_export_interval,
         exporter_kind: env.metrics_kind,
         exporter: resolve_signal_exporter(exporter, &env.metrics),
+        ..Default::default()
     })
 }
 

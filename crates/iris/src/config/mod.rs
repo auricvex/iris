@@ -27,13 +27,13 @@ pub mod signals;
 pub use builder::ConfigBuilder;
 pub use credentials::Credentials;
 pub use exporter::{Compression, Exporter, ExporterBuilder};
-pub use level::{Format, Level};
+pub use level::{Format, Level, resolve_format};
 pub use propagation::Propagator;
 pub use protocol::Protocol;
 pub use sampling::{ParentBased, Sampling};
 pub use signals::{
     ExporterKind, LogsConfig, LogsConfigBuilder, MetricsConfig, MetricsConfigBuilder,
-    TracingConfig, TracingConfigBuilder,
+    TracingConfig, TracingConfigBuilder, View,
 };
 
 /// Resolved configuration for the observability stack.
@@ -65,7 +65,9 @@ pub struct Config {
     pub(crate) propagators: Vec<Propagator>,
     pub(crate) enable_console_output: bool,
     pub(crate) log_level: Level,
-    pub(crate) output_format: Format,
+    /// Console output format, or `None` to auto-detect at init: pretty
+    /// on a TTY, JSON otherwise (see `resolve_format` in `config::level`).
+    pub(crate) output_format: Option<Format>,
     pub(crate) allowed_crates: Vec<String>,
     pub(crate) custom_filters: Vec<String>,
     pub(crate) custom_attributes: Vec<(String, String)>,
@@ -86,7 +88,7 @@ impl Default for Config {
             propagators: vec![Propagator::TraceContext, Propagator::Baggage],
             enable_console_output: true,
             log_level: Level::Info,
-            output_format: Format::Pretty,
+            output_format: None,
             allowed_crates: Vec::new(),
             custom_filters: Vec::new(),
             custom_attributes: Vec::new(),

@@ -43,6 +43,10 @@ opentelemetry-resource-detectors = { version = "=0.13.1" }
 opentelemetry-zipkin = { version = "=0.33.0", default-features = false }
 opentelemetry-aws = { version = "=0.22.0", default-features = false, features = ["trace"] }
 uuid = { version = "1", features = ["v4"] }
+# MS3: `metrics`-crate recorder bridge — the bridge forwards
+# `counter!`/`gauge!`/`histogram!` to OpenTelemetry instruments.
+# MIT licensed; optional, enabled by the `metrics` feature.
+metrics = "0.25"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }

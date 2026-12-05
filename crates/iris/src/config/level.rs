@@ -55,13 +55,39 @@ impl std::fmt::Display for Level {
 /// Output format for console/stdout logs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Format {
-    /// Human-readable pretty format (default).
+    /// Human-readable pretty format: the auto-detected default when
+    /// stdout is a TTY.
     #[default]
     Pretty,
-    /// Compact single-line format.
+    /// Compact single-line format; only used when explicitly configured.
     Compact,
-    /// JSON format for structured logging.
+    /// JSON format for structured logging: the auto-detected default
+    /// when stdout is not a TTY.
     Json,
+}
+
+/// Resolve the effective console format for a resolved configuration.
+///
+/// An explicitly configured format always wins. Otherwise the format is
+/// auto-detected from the output stream: pretty on a TTY (a human is
+/// reading), structured JSON elsewhere (logs are piped to a collector).
+/// `is_tty` must describe stdout, the stream the console layer writes to.
+///
+/// # Example
+///
+/// ```
+/// use iris::config::level::{Format, resolve_format};
+///
+/// assert_eq!(resolve_format(true, None), Format::Pretty);
+/// assert_eq!(resolve_format(false, None), Format::Json);
+/// assert_eq!(resolve_format(false, Some(Format::Pretty)), Format::Pretty);
+/// ```
+pub fn resolve_format(is_tty: bool, configured: Option<Format>) -> Format {
+    match configured {
+        Some(format) => format,
+        None if is_tty => Format::Pretty,
+        None => Format::Json,
+    }
 }
 
 #[cfg(test)]
@@ -81,5 +107,19 @@ mod tests {
         assert!(Level::Debug < Level::Info);
         assert!(Level::Info < Level::Warn);
         assert!(Level::Warn < Level::Error);
+    }
+
+    #[test]
+    fn resolve_format_auto_detects_from_tty() {
+        assert_eq!(resolve_format(true, None), Format::Pretty);
+        assert_eq!(resolve_format(false, None), Format::Json);
+    }
+
+    #[test]
+    fn resolve_format_explicit_wins() {
+        for format in [Format::Pretty, Format::Compact, Format::Json] {
+            assert_eq!(resolve_format(true, Some(format)), format);
+            assert_eq!(resolve_format(false, Some(format)), format);
+        }
     }
 }

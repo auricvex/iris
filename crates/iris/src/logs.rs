@@ -104,4 +104,83 @@ mod tests {
         let _provider = build_logger_provider(&config, &resource)
             .expect("a provider with custom batch settings must build");
     }
+
+    /// JSON console lines carry the current span's `trace_id`/`span_id`.
+    ///
+    /// Lives here rather than in `init`'s tests: `init.rs` is at its
+    /// 350-line cap, and this is the console log formatter's behaviour.
+    /// The formatter itself lives in `crate::init` and is built through
+    /// the same `fmt::layer().json().event_format(...)` call
+    /// `base_layers` uses, writing to a buffer instead of stdout.
+    #[test]
+    #[cfg(feature = "traces")]
+    fn json_lines_carry_trace_and_span_ids_inside_a_span() {
+        use std::sync::{Arc, Mutex};
+
+        use opentelemetry::trace::TracerProvider as _;
+        use opentelemetry_sdk::trace::SdkTracerProvider;
+        use tracing_opentelemetry::OpenTelemetryLayer;
+        use tracing_subscriber::layer::SubscriberExt as _;
+        use tracing_subscriber::{fmt, registry};
+
+        use crate::init::JsonWithTraceIds;
+
+        /// `io::Write` into a shared buffer, for capturing fmt output.
+        struct SharedWriter(Arc<Mutex<Vec<u8>>>);
+
+        impl std::io::Write for SharedWriter {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(buf);
+                Ok(buf.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        // Read the value of a top-level string field from one JSON log line.
+        let field: for<'a> fn(&'a str, &str, usize) -> &'a str = |line, key, len| {
+            let start = line.find(&format!("\"{key}\":\"")).expect("key present") + key.len() + 4;
+            &line[start..start + len]
+        };
+
+        let buf = Arc::new(Mutex::new(Vec::new()));
+        let writer_buf = buf.clone();
+        let provider = SdkTracerProvider::builder().build();
+        // The fmt layer goes on first: `JsonWithTraceIds` implements
+        // `FormatEvent` concretely over `Registry`, so it can only layer
+        // directly on the registry; the OTel layer is generic over the
+        // subscriber and goes on second. Layer order does not affect
+        // what this test asserts (JSON content and span IDs).
+        let subscriber = registry()
+            .with(
+                fmt::layer()
+                    .json()
+                    .event_format(JsonWithTraceIds { inner: fmt::format::json() })
+                    .with_writer(move || SharedWriter(writer_buf.clone())),
+            )
+            .with(OpenTelemetryLayer::new(provider.tracer("test")));
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info_span!("work").in_scope(|| tracing::info!("inside span"));
+            tracing::info!("outside span");
+        });
+
+        let text = String::from_utf8(buf.lock().unwrap().clone()).unwrap();
+        let mut lines = text.lines().filter(|line| !line.is_empty());
+        let inside = lines.next().expect("first line");
+        let outside = lines.next().expect("second line");
+        assert!(lines.next().is_none(), "exactly two lines: {text}");
+
+        // trace_id is 32 lowercase hex digits, span_id 16; both non-zero.
+        let trace_id = field(inside, "trace_id", 32);
+        let span_id = field(inside, "span_id", 16);
+        assert!(trace_id.chars().all(|c| c.is_ascii_hexdigit()), "trace_id: {trace_id}");
+        assert!(span_id.chars().all(|c| c.is_ascii_hexdigit()), "span_id: {span_id}");
+        assert!(trace_id != "00000000000000000000000000000000" && span_id != "0000000000000000");
+        assert!(
+            !outside.contains("trace_id") && !outside.contains("span_id"),
+            "no span, no ids: {outside}"
+        );
+    }
 }

@@ -33,6 +33,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repo topics: rust, observability, opentelemetry, tracing, metrics,
   logging.
 
+### MS3 signals complete (issues #15, #18, #14)
+
+- Metrics instruments: counters, gauges, histograms, up-down counters
+  (u64/i64/f64), observable variants with callbacks, `*_builder`
+  constructors for units and descriptions, named meters, and `Bound`
+  handles that cache a fixed attribute set for hot paths.
+- Views (`View`, `MetricsConfigBuilder::view`) with instrument
+  selection, rename, attribute keys, aggregation, and per-stream
+  cardinality limit (default 2000; overflow folds into one point
+  marked `otel.metric.overflow=true`).
+- `metrics`-crate recorder bridge (`MetricsRecorder`,
+  `Metrics::install_metrics_recorder`); `metrics` 0.25.1 (MIT) added
+  as a dependency. Exemplars: SDK 0.33 has no exemplar-filter API and
+  exports none — documented, no filter option shipped.
+- Structured JSON logs by default when stdout is not a TTY, pretty on
+  a TTY; an explicitly configured `Format` always wins. Every JSON line
+  carries `trace_id` and `span_id` inside a span.
+- Error recording: `record_error` sets span status Error, adds a real
+  OTel `exception` event, and sets the `error.type` attribute;
+  `SpanExt`, `InstrumentedResult`, and the `try_record!` macros
+  delegate to it. The old `tracing::error!` event is removed (it
+  duplicated the exception). Span-event limit (128) verified enforced
+  by the SDK.
+- `spec_unstable_metrics_views` enabled for the `metrics` feature
+  (the only way to get allowed-attribute-keys Views in SDK 0.33).
+
 ### MS2 configuration (issues #5–#8)
 
 - Full `OTEL_*` env-var set with builder > env > defaults precedence

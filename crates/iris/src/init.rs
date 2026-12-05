@@ -8,6 +8,8 @@
 //! is produced and one clear line says telemetry is not being exported.
 //! Nothing is ever sent to the spec's `localhost:4318` default silently.
 
+use std::io::IsTerminal;
+
 #[cfg(any(feature = "traces", feature = "logs", feature = "metrics"))]
 use opentelemetry::KeyValue;
 #[cfg(feature = "traces")]
@@ -22,12 +24,15 @@ use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::trace::SdkTracerProvider;
 #[cfg(feature = "traces")]
 use tracing_opentelemetry::OpenTelemetryLayer;
+use tracing_subscriber::fmt::FmtContext;
+use tracing_subscriber::fmt::format::{FormatEvent, JsonFields, Writer};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, Registry, fmt};
 
 #[cfg(any(feature = "traces", feature = "logs", feature = "metrics"))]
 use crate::config::ExporterKind;
+use crate::config::level::resolve_format;
 use crate::config::{Config, ConfigBuilder, Format, Sampling};
 use crate::error::{Error, Result};
 use crate::filter::build_env_filter;
@@ -218,13 +223,91 @@ fn base_layers(config: &Config) -> Vec<Box<dyn Layer<Registry> + Send + Sync>> {
     layers.push(Box::new(build_env_filter(config)));
 
     if config.enable_console_output {
-        match config.output_format {
+        // The console layer writes to stdout, so TTY detection reads
+        // stdout: pretty for a human, JSON for a pipe or collector.
+        let format = resolve_format(std::io::stdout().is_terminal(), config.output_format);
+        match format {
             Format::Pretty => layers.push(Box::new(fmt::layer().pretty())),
             Format::Compact => layers.push(Box::new(fmt::layer())),
-            Format::Json => layers.push(Box::new(fmt::layer().json())),
+            Format::Json => layers.push(Box::new(
+                fmt::layer().json().event_format(JsonWithTraceIds { inner: fmt::format::json() }),
+            )),
         }
     }
     layers
+}
+
+/// JSON console formatter that adds the current span's OpenTelemetry
+/// `trace_id` and `span_id` to every line.
+///
+/// `tracing_subscriber`'s stock JSON formatter has no hook for extra
+/// top-level keys, so this formats each event with it into a buffer and
+/// inserts the two keys right after the opening `{`. The stock output
+/// always starts with `{`; if it ever did not, the line is written
+/// unchanged. When the event is outside any span — or the `traces`
+/// feature is off — the keys are omitted entirely rather than emitted
+/// as null.
+///
+/// The `FormatEvent` impl is concrete over `(Registry, JsonFields)`:
+/// `base_layers` always boxes layers over `Registry`, so that is the
+/// only composition this formatter ever needs. Make it generic if it is
+/// ever reused in another composition.
+#[derive(Debug)]
+pub(crate) struct JsonWithTraceIds {
+    pub(crate) inner: fmt::format::Format<fmt::format::Json>,
+}
+
+impl FormatEvent<Registry, JsonFields> for JsonWithTraceIds {
+    fn format_event(
+        &self,
+        ctx: &FmtContext<'_, Registry, JsonFields>,
+        mut writer: Writer<'_>,
+        event: &tracing::Event<'_>,
+    ) -> std::fmt::Result {
+        let mut line = String::new();
+        self.inner.format_event(ctx, Writer::new(&mut line), event)?;
+        // Insert only into a real JSON object (the stock output always
+        // starts with `{`); otherwise write the line unchanged.
+        if let Some((trace_id, span_id)) = current_span_context().filter(|_| line.starts_with('{'))
+        {
+            line.insert_str(1, &format!("\"trace_id\":\"{trace_id}\",\"span_id\":\"{span_id}\","));
+        }
+        writer.write_str(&line)
+    }
+}
+
+/// The OpenTelemetry trace and span IDs for the span an event belongs
+/// to, if any.
+///
+/// This reads the ambient OpenTelemetry context — `Context::current()`
+/// — rather than asking the tracing dispatcher for the current span.
+/// That distinction matters: the dispatcher is unavailable inside a
+/// layer callback. Event dispatch runs inside a `get_default` closure,
+/// which holds the dispatcher's reentrancy guard, so any nested
+/// `get_default` — and therefore `Span::current()`,
+/// `dispatch.current_span()`, and `get_otel_context` — returns an empty
+/// dispatcher while an event is being formatted (verified
+/// empirically: all three come back empty inside `format_event`,
+/// while they work from ordinary code). The ambient context, by
+/// contrast, is attached to the thread by the OpenTelemetry layer's
+/// `on_enter` (its default `context_activation` is on) and detached
+/// on exit, so it is exactly the entered span's context while an
+/// event inside that span is formatted — with no dispatcher involved
+/// and no private `tracing-opentelemetry` types needed.
+///
+/// With the `traces` feature off there is no `OpenTelemetryLayer`, so
+/// there is never a context to report. The IDs are the 32- and 16-digit
+/// lowercase hex of the trace and span IDs.
+fn current_span_context() -> Option<(String, String)> {
+    #[cfg(feature = "traces")]
+    {
+        use opentelemetry::trace::TraceContextExt as _;
+        let span_context = opentelemetry::Context::current().span().span_context().clone();
+        if span_context.is_valid() {
+            return Some((span_context.trace_id().to_string(), span_context.span_id().to_string()));
+        }
+    }
+    None
 }
 
 /// Build the `OTel` resource from the resolved configuration.

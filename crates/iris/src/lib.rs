@@ -123,15 +123,20 @@ pub(crate) mod transport;
 pub use config::{
     Compression, Config, ConfigBuilder, Credentials, Exporter, ExporterBuilder, ExporterKind,
     Format, Level, LogsConfig, LogsConfigBuilder, MetricsConfig, MetricsConfigBuilder, ParentBased,
-    Propagator, Protocol, Sampling, TracingConfig, TracingConfigBuilder,
+    Propagator, Protocol, Sampling, TracingConfig, TracingConfigBuilder, View, resolve_format,
 };
 pub use error::{Error, Result};
 pub use filter::FilterBuilder;
 pub use guard::Guard;
 pub use init::init_with_config;
 #[cfg(feature = "metrics")]
-pub use metrics::Metrics;
+pub use metrics::{Bound, Metrics, MetricsRecorder};
 pub use opentelemetry;
+// Re-exported so a view can name its selector kind and aggregation
+// without a direct SDK dependency: `View::kind` takes an
+// `InstrumentKind`, `View::aggregation` takes an `Aggregation`.
+#[cfg(feature = "metrics")]
+pub use opentelemetry_sdk::metrics::{Aggregation, InstrumentKind};
 // Re-exported so a custom sampler can be written against iris alone:
 // implement `ShouldSample` and pass it to
 // `TracingConfigBuilder::custom_sampler`. These are the only SDK types
@@ -139,4 +144,4 @@ pub use opentelemetry;
 pub use opentelemetry_sdk::trace::{SamplingDecision, SamplingResult, ShouldSample};
 pub use redaction::Redactor;
 #[cfg(feature = "traces")]
-pub use span::{InstrumentedResult, SpanExt, TimingContext};
+pub use span::{InstrumentedResult, SpanExt, TimingContext, record_error};
