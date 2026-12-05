@@ -1,4 +1,4 @@
-# Justfile for rust-library-template — the single entry point for building,
+# Justfile for iris — the single entry point for building,
 # checking, linting, testing, formatting, and documenting.
 # See https://github.com/casey/just.
 #
@@ -206,7 +206,7 @@ semver-checks:
         echo "           just setup semver-checks" >&2
         exit 1
     fi
-    exec cargo semver-checks check-release -p rust-library-template
+    exec cargo semver-checks check-release -p iris
 
 # Mutation-test the workspace with cargo-mutants (args pass through).
 mutants *args:
@@ -224,7 +224,7 @@ mutants *args:
 # Dry-run a crates.io publish of the library (never publishes for real).
 # Real publishing is the Release workflow (see .github/workflows/release.yml).
 publish:
-    cargo publish -p rust-library-template --dry-run {{locked}}
+    cargo publish -p iris --dry-run {{locked}}
 
 # ── Aggregates ───────────────────────────────────────────────────────────────
 

@@ -74,7 +74,7 @@ comments. Measure with:
 
 ```bash
 # Single file
-grep -cvE '^[[:space:]]*(//|$)' crates/rust-library-template/src/lib.rs
+grep -cvE '^[[:space:]]*(//|$)' crates/iris/src/lib.rs
 
 # Whole workspace — prints offenders (silence means all files pass)
 grep -rcvE '^[[:space:]]*(//|$)' --include='*.rs' crates | awk -F: '$2 > 350 {print}'
@@ -185,7 +185,7 @@ links included) fail `just doc`. Treat docs as part of the code:
 Current layout (new code follows the same placement):
 
 ```text
-crates/rust-library-template/
+crates/iris/
   src/
     lib.rs        — facade only: crate docs + `pub mod` + re-exports
     error.rs      — the crate's Error enum (thiserror)
@@ -228,7 +228,7 @@ name describes what the thing *is*, not which layer it lives on.
 | Types | `UpperCamelCase`, acronyms capitalized | `Greeting`, `HttpClient` |
 | Functions, methods, modules | `snake_case`; getters without a `get_` prefix | `greet`, `greeting.name()` |
 | Constants | `SCREAMING_SNAKE_CASE` | `MAX_NAME_LEN` |
-| Crates | lowercase kebab-case | `rust-library-template` |
+| Crates | lowercase kebab-case | `iris` |
 | Features | lowercase, descriptive | `serde`, `async` |
 | Error type | `<Scope>Error` | `Error` (single-crate scope), `ParseError` |
 
@@ -321,7 +321,7 @@ a second version to release, and a second place for users to look.
    Never reverse the arrow, never create a cycle. The core stays light:
    it depends on nothing heavy, and ideally on nothing at all.
 4. **The public API stays in the main lib.** It re-exports the new crate
-   (`pub use rust_library_template_core::...`), so users keep depending
+   (`pub use iris_core::...`), so users keep depending
    on one crate. A user should not need to depend on `-core` directly
    unless it is documented as a public, supported dependency.
 5. **Move the tests, docs, and examples with the code**, update

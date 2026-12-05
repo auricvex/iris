@@ -11,7 +11,7 @@ body:
     id: version
     attributes:
       label: Template version
-      description: Which version of rust-library-template are you using?
+      description: Which version of iris are you using?
       placeholder: "0.1.0"
     validations:
       required: true

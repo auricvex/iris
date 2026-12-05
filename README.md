@@ -1,4 +1,4 @@
-# rust-library-template
+# iris
 
 A Rust workspace template for writing a library — a single publishable
 crate to start, with the strict quality setup (formatting, pedantic clippy,
@@ -14,12 +14,12 @@ Rename it with [`scripts/rename.sh`](scripts/rename.sh) before you start:
 | Path | Role |
 |---|---|
 | `Cargo.toml` | Workspace root: shared version, edition, MSRV, license, dependencies, lints. No `[package]`. |
-| `crates/rust-library-template` | The library: the only publishable crate to start. |
-| `crates/rust-library-template/src/lib.rs` | Facade only: crate docs + re-exports. |
-| `crates/rust-library-template/src/error.rs` | Typed `Error` enum (thiserror). |
-| `crates/rust-library-template/src/greeting.rs` | One example feature: `greet()` builds a `Greeting`. |
-| `crates/rust-library-template/tests/` | Integration tests, through the public API. |
-| `crates/rust-library-template/examples/` | Runnable usage examples. |
+| `crates/iris` | The library: the only publishable crate to start. |
+| `crates/iris/src/lib.rs` | Facade only: crate docs + re-exports. |
+| `crates/iris/src/error.rs` | Typed `Error` enum (thiserror). |
+| `crates/iris/src/greeting.rs` | One example feature: `greet()` builds a `Greeting`. |
+| `crates/iris/tests/` | Integration tests, through the public API. |
+| `crates/iris/examples/` | Runnable usage examples. |
 | `scripts/rename.sh` | Rename the template to your crate name. |
 
 Dependencies are declared once in the root `Cargo.toml`
@@ -39,20 +39,20 @@ dependency: `thiserror`.
 ## Getting started
 
 ```bash
-git clone https://github.com/auricvex/rust-library-template.git
-cd rust-library-template
+git clone https://github.com/auricvex/iris.git
+cd iris
 scripts/rename.sh my-cool-lib   # optional, but do it first
 
 just setup        # toolchains, clippy
 just ci           # full verification gate: fmt-check, clippy, test, doc
 just build        # build the whole workspace
-cargo run -p rust-library-template --example basic
+cargo run -p iris --example basic
 ```
 
 ## Usage
 
 ```rust
-use rust_library_template::greet;
+use iris::greet;
 
 let greeting = greet("Ade")?;
 assert_eq!(greeting.message(), "Hello, Ade!");
@@ -64,7 +64,7 @@ panic. See the crate docs (`cargo doc --open`) for the full API.
 
 ## Renaming
 
-The template is named `rust-library-template` everywhere — crate name,
+The template is named `iris` everywhere — crate name,
 docs, repository URL, and directory. Rename it in one step:
 
 ```bash
@@ -72,9 +72,9 @@ scripts/rename.sh my-cool-lib
 ```
 
 That replaces the kebab-case name, the snake-case name
-(`rust_library_template` → `my_cool_lib`), the title-case name, the
-`auricvex/rust-library-template` repository path, and renames
-`crates/rust-library-template` to `crates/my-cool-lib`. It refuses to run
+(`iris` → `my_cool_lib`), the title-case name, the
+`auricvex/iris` repository path, and renames
+`crates/iris` to `crates/my-cool-lib`. It refuses to run
 with no argument or if the target directory already exists. Run it before
 you add your own code, and run `just ci` after it.
 

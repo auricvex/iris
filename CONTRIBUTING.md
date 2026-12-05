@@ -1,4 +1,4 @@
-# Contributing to rust-library-template
+# Contributing to iris
 
 Thanks for your interest in contributing! This document provides guidelines
 and instructions for contributing. Please also read the
@@ -7,7 +7,7 @@ and instructions for contributing. Please also read the
 ## Getting started
 
 1. Fork the repository.
-2. Clone your fork: `git clone https://github.com/<you>/rust-library-template.git`
+2. Clone your fork: `git clone https://github.com/<you>/iris.git`
 3. Create a branch: `git checkout -b my-change`
 4. Make your changes.
 5. Push and open a pull request against `main`, filling in the PR template.
@@ -19,7 +19,7 @@ and instructions for contributing. Please also read the
 just setup        # toolchains, clippy
 just ci           # full verification gate: fmt-check, clippy, test, doc
 just build        # build the whole workspace
-cargo run -p rust-library-template --example basic
+cargo run -p iris --example basic
 ```
 
 Optional tools: `just setup nextest` for cargo-nextest, `just setup audit`

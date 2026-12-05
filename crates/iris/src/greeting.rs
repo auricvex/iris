@@ -57,11 +57,11 @@ impl fmt::Display for Greeting {
 /// # Examples
 ///
 /// ```
-/// use rust_library_template::greet;
+/// use iris::greet;
 ///
 /// let greeting = greet("Ade")?;
 /// assert_eq!(greeting.message(), "Hello, Ade!");
-/// # Ok::<(), rust_library_template::Error>(())
+/// # Ok::<(), iris::Error>(())
 /// ```
 pub fn greet(name: &str) -> Result<Greeting, Error> {
     let trimmed = name.trim();

@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Initial release of the Rust library template: a workspace with a single
-  publishable library crate (`rust-library-template`), with a small real
+  publishable library crate (`iris`), with a small real
   API (`greet` / `Greeting` / `Error`) as the example feature.
 - Strict quality setup inherited from the hexagonal template: nightly
   rustfmt, pedantic clippy with deny-level lints, `missing_docs` deny,

@@ -1,9 +1,9 @@
 //! Integration tests for the public API: what a downstream user sees.
 //!
 //! Unit tests inside `src/` cover the internals; these tests exercise the
-//! crate exactly as a dependency would, through `rust_library_template`.
+//! crate exactly as a dependency would, through `iris`.
 
-use rust_library_template::{Error, greet};
+use iris::{Error, greet};
 
 #[test]
 fn greet_returns_a_greeting_for_a_name() {
