@@ -35,6 +35,7 @@ use crate::config::RetryPolicy;
 use crate::config::{Compression, Credentials};
 #[cfg(feature = "otlp-grpc")]
 use crate::config::{TlsConfig, TokenCallback};
+#[cfg(feature = "otlp-grpc")]
 use crate::error::{Error, Result};
 
 /// Require a running Tokio runtime before building a gRPC exporter.

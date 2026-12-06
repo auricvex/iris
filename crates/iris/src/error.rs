@@ -1,13 +1,18 @@
 //! Typed errors returned by this library.
 //!
 //! Failures are modelled as types, never as panics or stringly-typed
-//! errors: callers match on [`enum@Error`] and decide what to do. Add a
-//! variant here — with a doc comment — whenever a public function gains a
-//! new failure mode.
+//! errors: callers match on [`enum@Error`] (with a wildcard arm, since
+//! it is non-exhaustive) and decide what to do. Add a variant here — with
+//! a doc comment — whenever a public function gains a new failure mode;
+//! adding a variant is a minor, non-breaking change.
 
 use thiserror::Error;
 
 /// Errors that can occur when configuring or initializing iris.
+///
+/// Non-exhaustive: new failure modes may be added in a minor release, so
+/// match on it with a wildcard arm.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum Error {
     /// Invalid configuration: names the bad variable or field and why

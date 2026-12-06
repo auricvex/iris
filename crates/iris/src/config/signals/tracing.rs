@@ -108,6 +108,13 @@ impl TracingConfigBuilder {
     }
 
     /// Set the maximum time to export one span batch.
+    ///
+    /// Accepted but currently not honoured: SDK 0.33 gates the batch
+    /// export timeout behind its experimental async-runtime batch
+    /// processor, and the thread-based processor iris uses ignores it.
+    /// The value is stored and validated (so a future processor can
+    /// honour it), but it changes nothing today — same for the
+    /// `OTEL_BSP_EXPORT_TIMEOUT` environment variable.
     #[must_use]
     pub fn batch_export_timeout(mut self, timeout: Duration) -> Self {
         self.config.batch.export_timeout = Some(timeout);
@@ -129,6 +136,13 @@ impl TracingConfigBuilder {
     }
 
     /// Set the maximum concurrent span exports.
+    ///
+    /// Accepted but currently not honoured: SDK 0.33 gates concurrent
+    /// exports behind its experimental async-runtime batch processor,
+    /// and the thread-based processor iris uses ignores the setting.
+    /// The value is stored and validated, but it changes nothing today
+    /// — same for the `OTEL_BSP_MAX_CONCURRENT_EXPORTS` environment
+    /// variable.
     #[must_use]
     pub fn batch_max_concurrent_exports(mut self, count: usize) -> Self {
         self.config.batch.max_concurrent_exports = Some(count);

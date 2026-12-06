@@ -14,6 +14,14 @@
 
 Closes #
 
+## Breaking changes
+
+<!-- None, or describe what breaks and how users should migrate. -->
+
+## Test plan
+
+<!-- How was this verified? e.g. `just ci`, new/updated tests, conformance smoke test, benchmarks. -->
+
 ## Checklist
 
 - [ ] `just ci` passes (fmt-check, clippy, test, doc)

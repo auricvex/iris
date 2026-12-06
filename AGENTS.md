@@ -189,9 +189,12 @@ crates/iris/
   src/
     lib.rs        — facade only: crate docs + `pub mod` + re-exports
     error.rs      — the crate's Error enum (thiserror)
-    greeting.rs   — one feature, one module (the template's example)
+    config/       — Config, builder, sub-configs (one module per concern)
+    guard.rs      — Guard: flush, sync/async shutdown, drop
+    ...           — transport, tracing, metrics, logs, span, filter,
+                    redaction, prometheus, semconv, test (see README)
   tests/
-    integration.rs — the public API, as a downstream user sees it
+    *.rs          — integration tests through the public API
   examples/
     basic.rs      — runnable usage, allowed to print (see §3)
 ```
@@ -209,8 +212,8 @@ Rules:
 4. **Errors are typed and central.** One `Error` enum per crate in
    `src/error.rs`. Public functions return `Result<_, Error>`; they never
    panic on bad input — invalid input is an `Error` variant.
-5. **No binary, no server, no database.** This template has no `bins/`,
-   no `main.rs`, no HTTP, no persistence. If a library needs a demo
+5. **No binary, no server, no database.** This library has no `bins/`,
+   no `main.rs`, no HTTP server, no persistence. If a library needs a demo
    binary, it belongs in `examples/`, not in a new `bins/` folder.
 6. **Tests live at three levels:** unit tests inside `src/` (internals,
    success *and* error paths), integration tests in `tests/` (the public
@@ -268,11 +271,10 @@ Rules:
   via `just audit`.
 - **Commit `Cargo.lock` together with manifest changes.** CI resolves with
   `--locked`, so a stale lockfile fails the build loudly. Libraries usually
-  leave `Cargo.lock` out of version control; this template commits it
+  leave `Cargo.lock` out of version control; this project commits it
   deliberately, so `just ci`, the MSRV check, and Dependabot all resolve
   against the same versions.
-- **Keep the dependency list minimal.** The template starts with exactly
-  one external dependency, `thiserror`. A new dependency must earn its
+- **Keep the dependency list minimal.** A new dependency must earn its
   place; a dependency that only one feature needs becomes an optional
   dependency behind that feature (§10).
 
@@ -334,8 +336,11 @@ a second version to release, and a second place for users to look.
 
 ## 10. Features
 
-- **The default feature set is minimal.** `default = []` in the template:
-  a user who adds the crate gets the core behaviour and nothing else.
+- **The default feature set is deliberately not minimal.** iris is an
+  application-facing facade, so `default = ["traces", "logs", "metrics",
+  "otlp-http"]`: a user who adds the crate gets all three signals over
+  OTLP/HTTP. A user who wants less opts out with
+  `default-features = false` (see the design plan §5).
 - **A new feature is a new module plus an optional dependency.** Add the
   module under `src/`, gate it with `#[cfg(feature = "...")]` where it
   must not compile without the dependency, declare the dependency as

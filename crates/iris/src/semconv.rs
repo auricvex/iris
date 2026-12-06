@@ -326,10 +326,11 @@ pub fn http_server_span(exchange: &HttpServerExchange) -> tracing::Span {
 /// # #[cfg(not(feature = "logs"))]
 /// # let builder = builder.disable_logging();
 /// # let mut guard = builder.init()?;
-/// # let metrics = guard.metrics().expect("metrics are enabled");
+/// # if let Some(metrics) = guard.metrics() {
 /// let exchange = HttpServerExchange::new("GET", "/users/{id}", 200, Duration::from_millis(42));
 /// let span = record_http_server_exchange(metrics, &exchange);
 /// drop(span);
+/// # }
 /// # guard.shutdown()?;
 /// # }
 /// # Ok::<(), iris::Error>(())

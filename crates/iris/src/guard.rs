@@ -72,8 +72,11 @@ impl Debug for Guard {
 }
 
 impl Guard {
-    /// Get the metrics handle, if metrics are enabled and an endpoint is
-    /// configured.
+    /// Get the metrics handle, if one was built: metrics enabled, and
+    /// either an OTLP endpoint configured, or the Console or Prometheus
+    /// exporter kind (neither needs an endpoint). `None` when metrics
+    /// are disabled, or when the metrics exporter is OTLP with no
+    /// endpoint set.
     #[cfg(feature = "metrics")]
     #[must_use]
     pub fn metrics(&self) -> Option<&Metrics> {
@@ -154,6 +157,11 @@ impl Guard {
     /// and by the regression test that proves [`Guard::shutdown_async`]
     /// and `spawn_blocking` shutdowns complete from a current-thread
     /// runtime.
+    ///
+    /// Dropped spans and logs are not reported here: the SDK counts a
+    /// full batch queue's drops internally and exposes no count to read
+    /// (the total appears only in its shutdown log events), so a
+    /// shutdown that dropped records still returns `Ok(())`.
     ///
     /// # Errors
     ///

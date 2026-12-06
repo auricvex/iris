@@ -153,7 +153,11 @@ impl MetricsConfigBuilder {
         Self { config: MetricsConfig::default() }
     }
 
-    /// Set the metrics export interval.
+    /// Set the metrics export interval (default 60 s, from
+    /// `OTEL_METRIC_EXPORT_INTERVAL` when the builder leaves it unset).
+    /// There is no export-timeout knob: `OTEL_METRIC_EXPORT_TIMEOUT`
+    /// is not read, because the SDK's periodic reader has no timeout
+    /// setter.
     #[must_use]
     pub fn export_interval(mut self, interval: Duration) -> Self {
         self.config.export_interval = Some(interval);

@@ -13,6 +13,10 @@ use super::{Credentials, Protocol, TlsConfig, TokenCallback};
 /// accepts are offered: `gzip` or `none`. (The SDK also knows `zstd`,
 /// but it is not a spec value for the environment variable, so iris does
 /// not expose it.)
+///
+/// Non-exhaustive: new compression schemes may be added in a minor
+/// release, so match on it with a wildcard arm.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Compression {
     /// No compression (default).
@@ -235,7 +239,10 @@ impl ExporterBuilder {
         self
     }
 
-    /// Set the export timeout.
+    /// Set the export timeout: the per-export deadline, and the bound
+    /// [`Guard::shutdown`](crate::guard::Guard::shutdown) waits per
+    /// provider (default 10 s; the `OTEL_EXPORTER_OTLP_TIMEOUT`
+    /// environment variable sets it when the builder leaves it unset).
     #[must_use]
     pub const fn timeout(mut self, timeout: Duration) -> Self {
         self.exporter.timeout = timeout;

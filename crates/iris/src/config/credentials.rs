@@ -42,6 +42,10 @@ pub type TokenCallback = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 ///
 /// The [`Debug`] implementation never prints secret material: tokens,
 /// passwords, and header values are always shown as `"***"`.
+///
+/// Non-exhaustive: new credential kinds may be added in a minor release,
+/// so match on it with a wildcard arm.
+#[non_exhaustive]
 #[derive(Clone, Default)]
 pub enum Credentials {
     /// No authentication (default).

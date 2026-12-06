@@ -3,6 +3,9 @@
 use std::str::FromStr;
 
 /// Log level for filtering output.
+///
+/// Exhaustive by design: the five levels are a closed set, shared with
+/// `tracing` and `log`, so matching on it never needs a wildcard arm.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
     /// Finest-grained level.
@@ -53,6 +56,10 @@ impl std::fmt::Display for Level {
 }
 
 /// Output format for console/stdout logs.
+///
+/// Non-exhaustive: new formats may be added in a minor release, so match
+/// on it with a wildcard arm.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Format {
     /// Human-readable pretty format: the auto-detected default when

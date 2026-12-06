@@ -18,12 +18,9 @@
 //!   with resource and scope attached). Disable the fmt layer with
 //!   [`ConfigBuilder::console_output(false)`](crate::config::ConfigBuilder::console_output)
 //!   if only the record view is wanted.
-//! * **Metrics:** console metrics are not wired here — attaching the
-//!   stdout metric exporter needs a periodic reader in
-//!   [`Metrics::new`](crate::metrics::Metrics::new), which is owned by
-//!   the Prometheus work (M13) in MS4. Until that lands, a console
-//!   meter provider collects instruments but exports nothing; see the
-//!   MS4 handoff for the exact patch.
+//! * **Metrics:** measurements print to stdout on the configured
+//!   export interval, via the stdout metric exporter on a periodic
+//!   reader in [`Metrics::new`](crate::metrics::Metrics::new).
 //!
 //! All three exporters are synchronous (simple processor / periodic
 //! reader with the configured interval for metrics), so output appears

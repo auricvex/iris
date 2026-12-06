@@ -11,11 +11,10 @@
 # allowed (e.g. thiserror is "MIT OR Apache-2.0"); an AND expression
 # requires every term to be allowed (e.g. unicode-ident is
 # "(MIT OR Apache-2.0) AND Unicode-3.0", so Unicode-3.0 must be listed).
-# The allow list is deliberately the same 10 licenses as the hexagonal
-# template, even though the current dependency graph (thiserror only) uses
-# just MIT, Apache-2.0, and Unicode-3.0: a future dependency that needs one
-# of the other listed licenses should not have to fight the allow list, and
-# cargo-deny only warns about allow-list entries it never encounters.
+# The allow list is deliberately wider than the current dependency graph
+# needs: a future dependency that needs one of the other listed licenses
+# should not have to fight the allow list, and cargo-deny only warns
+# about allow-list entries it never encounters.
 # Anything not listed — including any GPL/AGPL/LGPL-only license and any
 # crate with no license at all — fails the check (cargo-deny 0.22+ has no
 # separate copyleft/default/unlicensed keys; the allow list is the policy).

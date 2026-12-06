@@ -12,15 +12,24 @@ If you discover a security vulnerability, please report it responsibly.
 
 **Do not open a public issue.**
 
-Use GitHub's private vulnerability reporting: go to the repository's **Security** tab and choose **Report a vulnerability**. Alternatively, email **auricvex@gmail.com** with:
+Preferred: use GitHub's private vulnerability reporting — go to the
+repository's **Security** tab and choose **Report a vulnerability**.
+That keeps the details private until a fix is ready.
+
+Alternatively, email **auricvex@gmail.com** with:
 
 - A description of the vulnerability
 - Steps to reproduce
 - Potential impact
 - Suggested fix (if any)
 
-You should receive a response within 48 hours. We will work with you to understand the issue and coordinate a fix before any public disclosure.
+We aim to respond within 48 hours. We will work with you to understand
+the issue and coordinate a fix and a disclosure date before anything is
+made public.
 
 ## Scope
 
-This policy covers the `iris` repository itself. Vulnerabilities in upstream dependencies (e.g., `thiserror`) should be reported to their respective maintainers.
+This policy covers the `iris` repository itself. Vulnerabilities in
+upstream dependencies (e.g. `thiserror`, the OpenTelemetry SDK) should
+be reported to their respective maintainers — but if you are unsure
+where a problem lives, report it here and we will route it.

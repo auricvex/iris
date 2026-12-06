@@ -15,6 +15,10 @@ use std::str::FromStr;
 /// Select with [`ConfigBuilder::propagators`](super::ConfigBuilder::propagators)
 /// or the `OTEL_PROPAGATORS` environment variable (comma-separated).
 /// Unknown values fail init with a typed error naming the variable.
+///
+/// Non-exhaustive: new propagation formats may be added in a minor
+/// release, so match on it with a wildcard arm.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Propagator {
     /// W3C Trace Context (`traceparent` / `tracestate`). Default.

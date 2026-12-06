@@ -1,98 +1,73 @@
 # iris
 
+[![Check](https://github.com/auricvex/iris/actions/workflows/check.yml/badge.svg)](https://github.com/auricvex/iris/actions/workflows/check.yml)
+[![Crates.io](https://img.shields.io/crates/v/iris.svg)](https://crates.io/crates/iris)
+[![Docs.rs](https://docs.rs/iris/badge.svg)](https://docs.rs/iris)
+
 Modern, modular observability helpers for Rust — traces, metrics, and
 logs via OTLP, behind one-call initialization.
 
-iris wraps the official OpenTelemetry Rust SDK (0.33.x, pinned exactly)
+iris wraps the official OpenTelemetry Rust SDK (0.33.1, pinned exactly)
 instead of re-implementing it. One call sets up all three signals with
 sane defaults a beginner cannot get wrong, and knobs an operator can
 reach: per-signal enable/disable, OTLP/HTTP by default with gRPC and
 HTTP/JSON as features, a Prometheus scrape endpoint as a feature,
-full `OTEL_*` env support, spec sampling and
-propagation, resource detection, visible export errors, and a shutdown
-that never loses the final batch or deadlocks.
+full `OTEL_*` env support, spec sampling and propagation, resource
+detection, visible export errors, and a shutdown that never loses the
+final batch or deadlocks.
 
-## Layout
+- **Version:** 0.1.0 (first release; pre-1.0, matching upstream)
+- **MSRV:** Rust 1.85+
+- **Crate:** [crates.io/crates/iris](https://crates.io/crates/iris)
+- **Docs:** [docs.rs/iris](https://docs.rs/iris)
+- **License:** MIT or Apache-2.0
 
-| Path | Role |
-|---|---|
-| `Cargo.toml` | Workspace root: shared version, edition, MSRV, license, dependencies, lints. No `[package]`. |
-| `crates/iris` | The library: the only publishable crate to start. |
-| `crates/iris/src/lib.rs` | Facade only: crate docs + re-exports. |
-| `crates/iris/src/config/` | `Config`, `ConfigBuilder`, `Exporter`, `Sampling`, and friends. |
-| `crates/iris/src/error.rs` | Typed `Error` enum (thiserror). |
-| `crates/iris/src/guard.rs` | `Guard`: flush, sync shutdown, async shutdown, drop. |
-| `crates/iris/src/init.rs` | `init_with_config` and `ConfigBuilder::init`. |
-| `crates/iris/src/transport/` | OTLP exporter construction (HTTP, gRPC, JSON). |
-| `crates/iris/src/tracing.rs` | Tracer provider and sampling. |
-| `crates/iris/src/metrics.rs` + `metrics/bridge.rs` | `Metrics` handle, instruments, `metrics`-crate recorder bridge. |
-| `crates/iris/src/metrics/provider.rs` | Meter-provider construction shared by the readers. |
-| `crates/iris/src/console.rs` | Console exporters (stdout) for traces, logs, metrics. |
-| `crates/iris/src/file_appender.rs` | Rolling file log appender (daily rotation, keep-N). |
-| `crates/iris/src/prometheus.rs` | Prometheus scrape rendering, handler, standalone listener. |
-| `crates/iris/src/logs.rs` | Logger provider. |
-| `crates/iris/src/span.rs` | `SpanExt`, `InstrumentedResult`, `TimingContext`. |
-| `crates/iris/src/filter.rs` | `EnvFilter` building, `FilterBuilder`. |
-| `crates/iris/src/propagate.rs` | Global propagator setup (TraceContext + Baggage, legacy opt-ins). |
-| `crates/iris/src/redaction.rs` | `Redactor` trait (built-ins arrive in v1.1). |
-| `crates/iris/tests/` | Integration tests, through the public API. |
-| `crates/iris/examples/` | Runnable usage examples. |
-
-Dependencies are declared once in the root `Cargo.toml`
-`[workspace.dependencies]` and inherited by member crates. Features are
-configured there only.
-
-## Requirements
-
-- Rust 1.85+ (MSRV, see `clippy.toml`) — the edition-2024 minimum,
-  deliberately lower than current stable so the library stays usable on
-  older toolchains
-- Nightly toolchain with rustfmt, for formatting (`rustfmt.toml` enables
-  unstable options)
-- [`just`](https://github.com/casey/just) — the task runner
-
-## Getting started
+## Install
 
 ```bash
-git clone https://github.com/auricvex/iris.git
-cd iris
-
-just setup        # toolchains, clippy
-just ci           # full verification gate: fmt-check, clippy, test, doc
-just build        # build the whole workspace
-cargo run -p iris --example basic
+cargo add iris
 ```
 
-## Usage
+or in `Cargo.toml`:
+
+```toml
+[dependencies]
+iris = "0.1"
+```
+
+## Quickstart
 
 ```rust
 use iris::Config;
 
-let mut guard = Config::builder()
-    .service_name("my-service")
-    .service_version("1.0.0")
-    .environment("production")
-    .exporter(
-        iris::Exporter::builder()
-            .endpoint("https://otel.example.com:4318")
-            .bearer_token("...")
-            .build(),
-    )
-    .tracing(
-        iris::TracingConfig::builder()
-            .sampling(iris::Sampling::trace_id_ratio(0.1))
-            .build(),
-    )
-    .allow_crate("my_service")
-    .init()?;
+fn main() -> Result<(), iris::Error> {
+    let mut guard = Config::builder()
+        .service_name("my-service")
+        .service_version("1.0.0")
+        .environment("production")
+        .exporter(
+            iris::Exporter::builder()
+                .endpoint("https://otel.example.com:4318")
+                .bearer_token("...")
+                .build(),
+        )
+        .tracing(
+            iris::TracingConfig::builder()
+                .sampling(iris::Sampling::trace_id_ratio(0.1))
+                .build(),
+        )
+        .allow_crate("my_service")
+        .init()?;
 
-tracing::info!("Hello from my-service!");
+    tracing::info!("Hello from my-service!");
 
-if let Some(metrics) = guard.metrics() {
-    metrics.counter("requests_total").add(1, &[]);
+    if let Some(metrics) = guard.metrics() {
+        metrics.counter("requests_total").add(1, &[]);
+    }
+
+    guard.shutdown()?;
+    Ok(())
 }
-
-guard.shutdown()?;
 ```
 
 `init()` is synchronous: the default path needs no async runtime. With
@@ -100,8 +75,23 @@ no endpoint configured, init still succeeds with console-only output and
 logs one clear line saying telemetry is not being exported — iris never
 sends anything to the spec's `localhost:4318` default silently. A second
 `init()` returns `Err(Error::SubscriberAlreadySet)` instead of panicking.
+`guard.shutdown()` flushes all three providers (traces, logs, **and**
+metrics) and reports the first export error; `guard.flush()` does the
+same without shutting down. See the crate docs
+(`cargo doc --open`) for the full API.
 
-See the crate docs (`cargo doc --open`) for the full API.
+## Migrating from otel-rs
+
+iris is the successor to otel-rs. If you are coming from otel-rs,
+read [docs/migration-from-otel-rs.md](docs/migration-from-otel-rs.md):
+it covers every rename (`OtelConfig` → `Config`, `OtelError` →
+`Error`, `OtlpProtocol` → `Protocol`, …), the sync `init()` /
+`shutdown()`, and the behaviour changes that will surprise you — no
+endpoint means console-only (otel-rs silently exported to
+`localhost:4317`), the default protocol is now HTTP/protobuf on port
+`4318`, `flush()` now covers metrics too and returns `Result`, and
+`record_error` is span-only. otel-rs will be archived (not yanked)
+once iris 0.1.0 ships, so existing builds keep working.
 
 ## Features
 
@@ -115,6 +105,7 @@ See the crate docs (`cargo doc --open`) for the full API.
 | `otlp-json` | no | OTLP/HTTP+JSON |
 | `prometheus` | no | Prometheus scrape endpoint: mountable handler + standalone `:9464` listener |
 | `tokio` | no | `shutdown_async`, gRPC runtime support |
+| `test` | no | `TestTelemetry` harness: in-memory span/log/metric capture for downstream tests |
 
 `--no-default-features` still builds.
 
@@ -122,9 +113,9 @@ See the crate docs (`cargo doc --open`) for the full API.
 
 Precedence is builder > environment variables > defaults. A config
 file loader arrives in v1.1 (S1) as `ConfigBuilder::from_file`,
-slotting between env vars and defaults. Bad values fail
-`build()`/`init()` with a typed error naming the variable — never a
-panic, never silently sampling everything.
+slotting between env vars and defaults. A bad value in a variable
+iris reads fails `build()`/`init()` with a typed error naming the
+variable — never a panic, never silently sampling everything.
 
 `RUST_LOG` filters logs and console output only; the sampler filters
 traces. The two never empty each other.
@@ -139,14 +130,22 @@ traces. The two never empty each other.
 | Signal selection | `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` (`otlp` / `console` / `none`; `prometheus` also for metrics) |
 | Sampling | `OTEL_TRACES_SAMPLER` (`always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`; `jaeger_remote` is rejected), `OTEL_TRACES_SAMPLER_ARG` |
 | Propagation | `OTEL_PROPAGATORS` (default `tracecontext,baggage`; also `b3`, `b3multi`, `jaeger`, `xray`, `none`) |
-| Batching | `OTEL_BSP_SCHEDULE_DELAY`, `OTEL_BSP_EXPORT_TIMEOUT`, `OTEL_BSP_MAX_QUEUE_SIZE`, `OTEL_BSP_MAX_EXPORT_BATCH_SIZE`, `OTEL_BSP_MAX_CONCURRENT_EXPORTS`, `OTEL_BLRP_SCHEDULE_DELAY`, `OTEL_BLRP_MAX_QUEUE_SIZE`, `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE`, `OTEL_METRIC_EXPORT_INTERVAL` |
+| Batching | `OTEL_BSP_SCHEDULE_DELAY`, `OTEL_BSP_EXPORT_TIMEOUT`¹, `OTEL_BSP_MAX_QUEUE_SIZE`, `OTEL_BSP_MAX_EXPORT_BATCH_SIZE`, `OTEL_BSP_MAX_CONCURRENT_EXPORTS`¹, `OTEL_BLRP_SCHEDULE_DELAY`, `OTEL_BLRP_MAX_QUEUE_SIZE`, `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE`, `OTEL_METRIC_EXPORT_INTERVAL` |
 | Span limits | `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT`, `OTEL_SPAN_EVENT_COUNT_LIMIT`, `OTEL_SPAN_LINK_COUNT_LIMIT`, `OTEL_ATTRIBUTE_COUNT_LIMIT` |
+| Not honoured (see Known gaps) | `OTEL_BLRP_EXPORT_TIMEOUT`, `OTEL_METRIC_EXPORT_TIMEOUT`, `OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT`, `OTEL_METRICS_EXEMPLAR_FILTER` |
 
-A builder-set value always wins over its env var, including a bad env
-value. Per-signal exporter settings override the generic ones; a
-per-signal `none` disables only that signal. `OTEL_SDK_DISABLED=true`
-disables signals that are builder-unset; an explicitly built sub-config
-wins over it.
+¹ Validated but not applied — see Known gaps.
+
+A builder-set value wins over a *valid* env value — but a bad env
+value fails `build()` with a typed error naming the variable, even
+when the builder overrides that setting. Per-signal exporter settings
+override the generic ones; a per-signal `none` disables only that
+signal. A per-signal endpoint enables export for that signal on its
+own: with no global endpoint, a signal with its own endpoint still
+exports via OTLP, while signals without any endpoint stay console-only.
+`OTEL_SDK_DISABLED=true` disables
+signals that are builder-unset; an explicitly built sub-config wins
+over it.
 
 ### Sampling
 
@@ -200,7 +199,7 @@ Console output is JSON by default when stdout is not a TTY, pretty when
 it is; an explicitly configured `Format` always wins
 (`resolve_format(is_tty, configured)` exposes the rule). Every JSON line
 carries `trace_id` and `span_id` when the event is inside a span, and
-omits them otherwise. OTLP log export is unchanged.
+omits them otherwise.
 
 ### Error recording
 
@@ -222,12 +221,15 @@ spans, logs, and metrics with no network endpoint:
 ```rust
 use iris::TestTelemetry;
 
-let mut telemetry = TestTelemetry::init_test()?;
-tracing::info_span!("work").in_scope(|| {
-    tracing::info!("hello");
-});
-assert_eq!(telemetry.spans()?.len(), 1);
-telemetry.shutdown()?;
+fn main() -> Result<(), iris::Error> {
+    let mut telemetry = TestTelemetry::init_test()?;
+    tracing::info_span!("work").in_scope(|| {
+        tracing::info!("hello");
+    });
+    assert_eq!(telemetry.spans()?.len(), 1);
+    telemetry.shutdown()?;
+    Ok(())
+}
 ```
 
 Assert *before* shutting down: shutdown wipes the captured spans and logs
@@ -250,28 +252,103 @@ attributes, which is where backends group anyway. Framework middleware
 
 ### Known gaps
 
-Four spec variables are parsed and validated but cannot be wired,
-because SDK 0.33 exposes no way to apply them: `OTEL_BLRP_EXPORT_TIMEOUT`
-(the log batch timeout setter is cfg-gated behind an experimental
-async-log-processor feature), `OTEL_METRIC_EXPORT_TIMEOUT` (the periodic
-reader has no timeout setter), `OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT`
-(no such field in SDK `SpanLimits`), and `OTEL_METRICS_EXEMPLAR_FILTER`
-(no exemplar-filter API in the SDK — all metric aggregators in
-SDK 0.33 hardcode empty exemplars, so no exemplar is ever exported,
-whatever the filter setting). `OTEL_BSP_EXPORT_TIMEOUT` and
-`OTEL_BSP_MAX_CONCURRENT_EXPORTS` are likewise validated but not
-applied: the SDK gates their setters behind the experimental
-async-runtime batch processor, and the thread-based processor iris uses
-ignores both fields. OTLP/gRPC additionally requires a running Tokio
-runtime at exporter-build time (tonic spawns on it); without one,
-`init()` fails with a typed error instead of panicking — use
-HTTP+protobuf/JSON, or call `init()` from within a Tokio runtime.
+Six spec variables cannot be honoured, because SDK 0.33 exposes no way
+to apply them — split into two groups, because they fail differently:
+
+- **Validated but not applied** (a bad value still fails init with a
+  typed error naming the variable; a good value is accepted and then
+  has no effect): `OTEL_BSP_EXPORT_TIMEOUT` and
+  `OTEL_BSP_MAX_CONCURRENT_EXPORTS`. The SDK gates their setters
+  behind the experimental async-runtime batch processor, and the
+  thread-based processor iris uses ignores both fields.
+- **Not read at all** (setting them, to any value, has no effect and
+  produces no error): `OTEL_BLRP_EXPORT_TIMEOUT` (the log batch
+  timeout setter is cfg-gated behind an experimental async-log-processor
+  feature), `OTEL_METRIC_EXPORT_TIMEOUT` (the periodic reader has no
+  timeout setter), `OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT` (no such
+  field in SDK `SpanLimits`), and `OTEL_METRICS_EXEMPLAR_FILTER` (no
+  exemplar-filter API in the SDK — all metric aggregators in SDK 0.33
+  hardcode empty exemplars, so no exemplar is ever exported, whatever
+  the filter setting).
+
+OTLP/gRPC additionally requires a running Tokio runtime at
+exporter-build time (tonic spawns on it); without one, `init()` fails
+with a typed error instead of panicking — use HTTP+protobuf/JSON, or
+call `init()` from within a Tokio runtime.
+
 Batch-processor drop counts are likewise not programmatically readable
 in SDK 0.33 (the counters are private; totals appear only in the SDK's
 shutdown log events), so `shutdown()` cannot yet report dropped
-span/log counts — surfacing them is S6 diagnostics work in v1.1.
+span/log counts — surfacing them is S6 diagnostics work in v1.1. A
+full queue drops the record and never backpressures the request path.
+
+### Redaction
+
+v1.0 ships the `Redactor` trait so redaction hooks can be written
+against iris today; built-in patterns (auth headers, tokens, email,
+card-like numbers, JWT, AWS keys) arrive in v1.1 (S3). Never log
+`Authorization`, `Cookie`, or `x-api-key` values.
 
 ## Development
+
+This section is for contributors to iris itself. Users only need Rust
+1.85+ and the Install section above.
+
+### Requirements
+
+- Rust 1.85+ (MSRV, see `clippy.toml`) — the edition-2024 minimum,
+  deliberately lower than current stable so the library stays usable on
+  older toolchains
+- Nightly toolchain with rustfmt, for formatting (`rustfmt.toml` enables
+  unstable options)
+- [`just`](https://github.com/casey/just) — the task runner
+
+### Getting started
+
+```bash
+git clone https://github.com/auricvex/iris.git
+cd iris
+
+just setup        # toolchains, clippy
+just ci           # full verification gate: fmt-check, clippy, test, doc
+just build        # build the whole workspace
+cargo run -p iris --example basic
+```
+
+### Layout
+
+| Path | Role |
+|---|---|
+| `Cargo.toml` | Workspace root: shared version, edition, MSRV, license, dependencies, lints. No `[package]`. |
+| `crates/iris` | The library: the only publishable crate to start. |
+| `crates/iris/src/lib.rs` | Facade only: crate docs + re-exports. |
+| `crates/iris/src/config/` | `Config`, `ConfigBuilder`, `Exporter`, `Sampling`, and friends. |
+| `crates/iris/src/env/` | `OTEL_*` parsing and validation. |
+| `crates/iris/src/error.rs` | Typed `Error` enum (thiserror). |
+| `crates/iris/src/guard.rs` | `Guard`: flush, sync shutdown, async shutdown, drop. |
+| `crates/iris/src/init.rs` + `init/` | `init_with_config` and `ConfigBuilder::init`; provider/layer/resource setup. |
+| `crates/iris/src/transport/` | OTLP exporter construction (HTTP, gRPC, JSON). |
+| `crates/iris/src/tracing.rs` | Tracer provider and sampling. |
+| `crates/iris/src/metrics.rs` + `metrics/` | `Metrics` handle, instruments, `metrics`-crate recorder bridge, meter-provider construction. |
+| `crates/iris/src/console.rs` | Console exporters (stdout) for traces, logs, metrics. |
+| `crates/iris/src/file_appender.rs` | Rolling file log appender (daily rotation, keep-N). |
+| `crates/iris/src/prometheus.rs` + `prometheus/` | Prometheus scrape rendering, handler, standalone listener. |
+| `crates/iris/src/logs.rs` | Logger provider. |
+| `crates/iris/src/span.rs` | `SpanExt`, `InstrumentedResult`, `TimingContext`. |
+| `crates/iris/src/filter.rs` | `EnvFilter` building, `FilterBuilder`. |
+| `crates/iris/src/propagate.rs` | Global propagator setup (TraceContext + Baggage, legacy opt-ins). |
+| `crates/iris/src/redaction.rs` | `Redactor` trait (built-ins arrive in v1.1). |
+| `crates/iris/src/semconv.rs` | HTTP server semconv: span + duration histogram. |
+| `crates/iris/src/test.rs` | `TestTelemetry` harness (`test` feature). |
+| `crates/iris/src/macros.rs` | `try_record!` / `try_record_return!`. |
+| `crates/iris/tests/` | Integration tests, through the public API. |
+| `crates/iris/examples/` | Runnable usage examples. |
+
+Dependencies are declared once in the root `Cargo.toml`
+`[workspace.dependencies]` and inherited by member crates. Feature
+flags live in `crates/iris/Cargo.toml` (`[features]`).
+
+### Commands
 
 - `just ci` is the gate: formatting (nightly rustfmt), clippy (pedantic,
   deny-level), tests, and docs. Everything must pass.
@@ -283,8 +360,8 @@ span/log counts — surfacing them is S6 diagnostics work in v1.1.
 - `just publish` — dry-run a crates.io publish; it never publishes for real.
 - `just fmt` / `just clippy-fix` — auto-fix formatting and clippy findings.
 - `cargo bench --bench hot_paths` — Criterion benchmarks for the hot
-  paths (span creation, metric recording, log emission). Baseline
-  numbers are in the MS5 notes; no perf budget is enforced in CI yet.
+  paths (span creation, metric recording, log emission). No perf budget
+  is enforced in CI yet.
 - `./conformance/smoke-test.sh` — starts the pinned Collector +
   Jaeger + Prometheus + Loki stack in `conformance/` and asserts
   spans, metrics, and logs arrive end to end.

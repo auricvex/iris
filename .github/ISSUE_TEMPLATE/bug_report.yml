@@ -10,7 +10,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Template version
+      label: iris version
       description: Which version of iris are you using?
       placeholder: "0.1.0"
     validations:
@@ -21,22 +21,47 @@ body:
     attributes:
       label: Rust version
       description: Output of `rustc --version`
-      placeholder: "rustc 1.100.1 (20ddd0171 2026-11-25)"
+      placeholder: "rustc 1.85.0"
     validations:
       required: true
 
   - type: dropdown
-    id: layer
+    id: area
     attributes:
-      label: Layer
-      description: Which layer or area does this bug affect?
+      label: Area
+      description: Which part of iris does this bug affect?
       options:
-        - library crate
-        - public API
+        - init / shutdown (Guard)
+        - config / environment variables
+        - traces
+        - metrics
+        - logs
+        - transports / exporters (OTLP, console, file)
+        - Prometheus scrape endpoint
+        - sampling / propagation
+        - testing harness (TestTelemetry)
         - docs
         - CI / tooling
     validations:
       required: true
+
+  - type: input
+    id: features
+    attributes:
+      label: Features enabled
+      description: The features you built with (e.g. default features, --no-default-features, + prometheus / otlp-grpc).
+      placeholder: "default features"
+    validations:
+      required: false
+
+  - type: input
+    id: endpoint
+    attributes:
+      label: Exporter / backend
+      description: Where were you exporting to (e.g. OTLP/HTTP to a local Collector, console-only, Jaeger, Grafana Cloud)? Omit any credentials.
+      placeholder: "console-only (no endpoint set)"
+    validations:
+      required: false
 
   - type: textarea
     id: description
@@ -75,6 +100,6 @@ body:
     id: context
     attributes:
       label: Additional context
-      description: Any other context (OS, feature flags, etc.).
+      description: Any other context (OS, relevant environment variables — never paste secrets or tokens).
     validations:
       required: false

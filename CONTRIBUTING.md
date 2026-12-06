@@ -52,6 +52,16 @@ for cargo-mutants, `just setup semver-checks` for cargo-semver-checks.
   removing, and add a `CHANGELOG.md` entry (see `AGENTS.md` §11).
 - **Do not split a crate without a trigger** — see `AGENTS.md` §9.
 
+## Benchmarks and conformance
+
+- Hot-path changes should be measured: `cargo bench --bench hot_paths`
+  (Criterion benchmarks for span creation, metric recording, log
+  emission, and unsampled-span cost).
+- End-to-end behaviour against real backends is covered by the pinned
+  docker-compose stack in `conformance/`; run it with
+  `./conformance/smoke-test.sh` (needs Docker). The same stack runs in
+  CI on every pull request.
+
 ## Pull requests
 
 - `just ci` must pass end-to-end (fmt-check, clippy, test, doc).

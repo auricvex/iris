@@ -3,6 +3,10 @@
 use std::str::FromStr;
 
 /// OTLP protocol for exporting telemetry data.
+///
+/// Non-exhaustive: new protocols may be added in a minor release, so
+/// match on it with a wildcard arm.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Protocol {
     /// HTTP/protobuf protocol (default, better firewall compatibility).

@@ -7,6 +7,10 @@ use opentelemetry::{Context, KeyValue};
 use opentelemetry_sdk::trace::{SamplingResult, ShouldSample};
 
 /// Sampling strategy for traces.
+///
+/// Non-exhaustive: new strategies may be added in a minor release, so
+/// match on it with a wildcard arm.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Sampling {
     /// Always sample all traces.

@@ -11,6 +11,10 @@
 use std::path::PathBuf;
 
 /// How the log file rolls over to a new file.
+///
+/// Non-exhaustive: new rollover schedules may be added in a minor
+/// release, so match on it with a wildcard arm.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Rotation {
     /// Start a new file at each UTC midnight:

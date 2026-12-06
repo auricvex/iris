@@ -47,7 +47,7 @@ macro_rules! try_record {
 ///
 /// // With no subscriber installed the span is disabled, so recording is
 /// // a no-op and the value passes through.
-/// assert_eq!(my_fn().unwrap(), "Got: done");
+/// assert!(matches!(my_fn(), Ok(value) if value == "Got: done"));
 /// ```
 #[macro_export]
 macro_rules! try_record_return {

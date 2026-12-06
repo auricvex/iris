@@ -51,7 +51,8 @@
 //!
 //! SDK 0.33 never attaches exemplars: there is no exemplar-filter API
 //! (no `ExemplarFilter` type, and `OTEL_METRICS_EXEMPLAR_FILTER` is not
-//! read anywhere in the SDK), and every internal aggregator hardcodes
+//! read — neither by iris nor anywhere in the SDK), and every internal
+//! aggregator hardcodes
 //! an empty exemplar list. There is therefore no exemplar configuration
 //! to set — and no dead builder field for one. When the SDK gains a
 //! filter, iris will default it to trace-based, keeping only the
@@ -79,16 +80,18 @@
 //!             .build(),
 //!     )
 //!     .init()?;
-//! let metrics = guard.metrics().expect("metrics are enabled");
-//!
-//! // A duration histogram with the semantic-conventions unit (`s`) and a
-//! // description, built with the instrument builder.
-//! let requests = metrics
-//!     .histogram_builder("http.server.request.duration")
-//!     .with_unit("s")
-//!     .with_description("Duration of HTTP server requests")
-//!     .build();
-//! requests.record(0.042, &[]);
+//! // The Console kind builds a handle without an endpoint, so this is
+//! // `Some` here; in general, handle the `None` case.
+//! if let Some(metrics) = guard.metrics() {
+//!     // A duration histogram with the semantic-conventions unit (`s`) and a
+//!     // description, built with the instrument builder.
+//!     let requests = metrics
+//!         .histogram_builder("http.server.request.duration")
+//!         .with_unit("s")
+//!         .with_description("Duration of HTTP server requests")
+//!         .build();
+//!     requests.record(0.042, &[]);
+//! }
 //!
 //! guard.shutdown()?;
 //! # Ok::<(), iris::Error>(())

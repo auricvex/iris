@@ -5,6 +5,7 @@
 //! retries) is covered by the integration tests in `tests/auth_tls.rs`.
 
 use super::*;
+use crate::Error;
 use crate::config::{Exporter, Protocol, RetryPolicy, TlsConfig};
 
 /// Build an exporter config pointed at a local collector.

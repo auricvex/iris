@@ -1,10 +1,15 @@
 //! Modern, modular observability helpers for Rust.
 //!
-//! iris wraps the official OpenTelemetry Rust SDK (0.33.x, pinned exactly)
+//! iris wraps the official OpenTelemetry Rust SDK (0.33.1, pinned exactly)
 //! behind one-call initialization: traces, metrics, and logs over OTLP,
 //! with sane defaults a beginner cannot get wrong and knobs an operator
 //! can reach. It never re-implements the SDK — it adds init, config,
 //! bridges, and guardrails around it.
+//!
+//! This is version 0.1.0, the first public release. It needs Rust 1.85
+//! or newer (the edition-2024 minimum) and pins the whole OpenTelemetry
+//! family exactly, so an upstream pre-1.0 change can never leak into
+//! your build.
 //!
 //! # Quick start
 //!
@@ -29,7 +34,8 @@
 //!
 //! tracing::info!("Hello from my-service!");
 //!
-//! // Metrics, only if metrics are enabled and an endpoint is set.
+//! // Metrics, only if a metrics handle exists: OTLP with an endpoint
+//! // set, or the Console / Prometheus exporter kind.
 //! # #[cfg(feature = "metrics")]
 //! if let Some(metrics) = guard.metrics() {
 //!     metrics.counter("requests_total").add(1, &[]);
@@ -45,7 +51,9 @@
 //! via `OTEL_EXPORTER_OTLP_ENDPOINT`. With no endpoint, initialization
 //! still succeeds with console-only output and logs one clear line saying
 //! telemetry is not being exported. Nothing is ever sent to the spec's
-//! `localhost:4318` default silently.
+//! `localhost:4318` default silently. An endpoint set on one signal's
+//! exporter enables export for that signal alone; signals without an
+//! endpoint (global or per-signal) stay console-only.
 //!
 //! # Configuration
 //!
@@ -63,13 +71,44 @@
 //! propagation (`OTEL_PROPAGATORS`, default `tracecontext,baggage`),
 //! batching (`OTEL_BSP_*`, `OTEL_BLRP_*`), metrics
 //! (`OTEL_METRIC_EXPORT_INTERVAL`), and span limits (`OTEL_SPAN_*_LIMIT`,
-//! `OTEL_ATTRIBUTE_COUNT_LIMIT`). A bad value fails `build()`/`init()`
-//! with a typed error naming the variable — never a panic, never a
-//! silent fallback. Four spec variables are not honoured because SDK
-//! 0.33 exposes no way to wire them: `OTEL_BLRP_EXPORT_TIMEOUT`,
-//! `OTEL_METRIC_EXPORT_TIMEOUT`,
-//! `OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT`, and
-//! `OTEL_METRICS_EXEMPLAR_FILTER`.
+//! `OTEL_ATTRIBUTE_COUNT_LIMIT`). A bad value in a variable iris reads
+//! fails `build()`/`init()` with a typed error naming the variable —
+//! never a panic, never a silent fallback. Six spec variables cannot
+//! be honoured, because SDK 0.33 exposes no way to apply them — split
+//! into two groups, because they fail differently:
+//!
+//! * **Validated but not applied** (a bad value still fails init with
+//!   a typed error naming the variable; a good value is accepted and
+//!   then has no effect): `OTEL_BSP_EXPORT_TIMEOUT` and
+//!   `OTEL_BSP_MAX_CONCURRENT_EXPORTS`. The SDK gates their setters
+//!   behind its experimental async-runtime batch processor, and the
+//!   thread-based processor iris uses ignores both fields. The matching
+//!   builder methods (`TracingConfigBuilder::batch_export_timeout`,
+//!   `batch_max_concurrent_exports`) accept a value the same way and
+//!   likewise have no effect yet.
+//! * **Not read at all** (setting them, to any value, has no effect
+//!   and produces no error): `OTEL_BLRP_EXPORT_TIMEOUT` (the log batch
+//!   timeout setter is cfg-gated behind an experimental
+//!   async-log-processor feature), `OTEL_METRIC_EXPORT_TIMEOUT` (the
+//!   periodic reader has no timeout setter),
+//!   `OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT` (no such field in SDK
+//!   `SpanLimits`), and `OTEL_METRICS_EXEMPLAR_FILTER` (no
+//!   exemplar-filter API in the SDK — all metric aggregators in SDK
+//!   0.33 hardcode empty exemplars, so no exemplar is ever exported,
+//!   whatever the filter setting). There is no builder field for any
+//!   of them either: claiming a setting without wiring it would be
+//!   dead config.
+//!
+//! Batching defaults are the spec defaults: traces export every 5 s
+//! from a queue of 2048 spans in batches of up to 512; logs every 1 s
+//! from a queue of 2048 records in batches of up to 512; metrics every
+//! 60 s. A full batch queue drops the record and never backpressures
+//! the request path, and export never does I/O on it. The SDK counts
+//! those drops internally but exposes no count to read — the total
+//! appears only in the SDK's own shutdown log events — so
+//! [`Guard::shutdown`] cannot report dropped spans or logs yet
+//! (diagnostics for that arrive in v1.1, S6); do not expect a drop
+//! count from `shutdown()`'s error.
 //!
 //! Resources are detected best-effort at init (env, host, OS, process,
 //! container, Kubernetes) and never fail init; `service.name` is
@@ -88,12 +127,20 @@
 //! spans, logs, and metrics in downstream tests. `--no-default-features`
 //! still builds.
 //!
+//! # Migrating from otel-rs
+//!
+//! iris is the successor to otel-rs. The migration guide
+//! (`docs/migration-from-otel-rs.md` in the repository) covers every
+//! rename, the sync `init()`, and the behaviour changes — most
+//! importantly that iris sends nothing until an endpoint is set,
+//! where otel-rs silently exported to `localhost:4317`.
+//!
 //! # Layout
 //!
 //! `lib.rs` is a facade: docs plus re-exports. The real code lives in one
 //! module per concern (`config`, `env`, `transport`, `tracing`, `metrics`,
-//! `logs`, `span`, `filter`, `redaction`, `guard`, `init`, `propagate`,
-//! `console`, `file_appender`, `prometheus`, `semconv`, `test`),
+//! `logs`, `span`, `filter`, `macros`, `redaction`, `guard`, `init`,
+//! `propagate`, `console`, `file_appender`, `prometheus`, `semconv`, `test`),
 //! and a crate is only split out when a trigger fires (see `AGENTS.md` §9).
 
 pub mod config;

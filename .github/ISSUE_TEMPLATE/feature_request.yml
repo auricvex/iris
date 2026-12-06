@@ -25,13 +25,21 @@ body:
       required: true
 
   - type: dropdown
-    id: layer
+    id: area
     attributes:
-      label: Layer
-      description: Which layer or area would this feature belong to?
+      label: Area
+      description: Which part of iris would this feature belong to?
       options:
-        - library crate
-        - public API
+        - init / shutdown (Guard)
+        - config / environment variables
+        - traces
+        - metrics
+        - logs
+        - transports / exporters (OTLP, console, file)
+        - Prometheus scrape endpoint
+        - sampling / propagation
+        - testing harness (TestTelemetry)
+        - redaction
         - docs
         - CI / tooling
     validations:

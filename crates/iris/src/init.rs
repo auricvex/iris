@@ -72,7 +72,9 @@ impl ConfigBuilder {
 ///
 /// If no OTLP endpoint is configured, initialization succeeds with
 /// console-only output and logs one clear line saying telemetry is not
-/// being exported.
+/// being exported. An endpoint set on one signal's exporter enables
+/// export for that signal alone; signals without an endpoint stay
+/// console-only.
 ///
 /// # Errors
 ///
@@ -89,7 +91,27 @@ pub fn init_with_config(config: Config) -> Result<Guard> {
         config.metrics.is_some(),
     )?;
 
-    let exporting = config.exporter.as_ref().is_some_and(|exporter| exporter.endpoint.is_some());
+    // Export is per signal: a signal exports via OTLP when its effective
+    // exporter — the per-signal override, or the global exporter when the
+    // signal does not override it — has an endpoint. A per-signal endpoint
+    // alone enables export for that signal; signals without an endpoint
+    // stay console-only. The per-signal builders resolve the effective
+    // exporter the same way (`signal.exporter.or(global)`), so the gate
+    // and the build can never disagree.
+    let global_exporter = config.exporter.as_ref();
+    let traces_exporting = signal_exports(
+        config.tracing.as_ref().and_then(|tracing| tracing.exporter.as_ref()),
+        global_exporter,
+    );
+    let logs_exporting = signal_exports(
+        config.logs.as_ref().and_then(|logs| logs.exporter.as_ref()),
+        global_exporter,
+    );
+    let metrics_exporting = signal_exports(
+        config.metrics.as_ref().and_then(|metrics| metrics.exporter.as_ref()),
+        global_exporter,
+    );
+    let exporting = traces_exporting || logs_exporting || metrics_exporting;
     #[cfg(not(any(feature = "otlp-http", feature = "otlp-grpc", feature = "otlp-json")))]
     if exporting {
         return Err(Error::invalid_config(
@@ -126,7 +148,7 @@ pub fn init_with_config(config: Config) -> Result<Guard> {
         .as_ref()
         .map(|tracing| tracing.exporter_kind.unwrap_or(ExporterKind::Otlp))
     {
-        Some(ExporterKind::Otlp) if exporting => {
+        Some(ExporterKind::Otlp) if traces_exporting => {
             let provider = crate::tracing::build_tracer_provider(&config, &resource)?;
             let tracer = provider.tracer(config.service_name.clone());
             layers.push(Box::new(OpenTelemetryLayer::new(tracer)));
@@ -146,12 +168,12 @@ pub fn init_with_config(config: Config) -> Result<Guard> {
     let trace_provider: Option<SdkTracerProvider> = None;
 
     #[cfg(feature = "logs")]
-    let log_provider = build_log_provider(&config, &resource, exporting, &mut layers)?;
+    let log_provider = build_log_provider(&config, &resource, logs_exporting, &mut layers)?;
     #[cfg(not(feature = "logs"))]
     let log_provider: Option<SdkLoggerProvider> = None;
 
     #[cfg(feature = "metrics")]
-    let metrics = build_metrics(&config, resource, exporting)?;
+    let metrics = build_metrics(&config, resource, metrics_exporting)?;
 
     #[cfg(all(feature = "metrics", feature = "prometheus"))]
     let prometheus_listener = start_prometheus_listener(&config, metrics.as_ref())?;
@@ -208,6 +230,15 @@ fn log_initialized(config: &Config, exporting: bool) {
             "Observability initialized (console only — no OTLP endpoint configured, telemetry is not being exported)",
         );
     }
+}
+
+/// Whether one signal exports via OTLP: its effective exporter — the
+/// per-signal override, or the global exporter when the signal does not
+/// override it — has an endpoint. A per-signal exporter without an
+/// endpoint overrides the global one wholesale, so it also disables
+/// export for that signal when a global endpoint is set.
+fn signal_exports(signal_exporter: Option<&Exporter>, global_exporter: Option<&Exporter>) -> bool {
+    signal_exporter.or(global_exporter).is_some_and(|exporter| exporter.endpoint.is_some())
 }
 
 /// Resolve the shutdown bound for one signal.

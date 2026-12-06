@@ -32,7 +32,10 @@ pub(crate) struct BatchSettings {
     ///
     /// Traces only: SDK 0.33 exposes a log export timeout only behind the
     /// experimental async log-processor feature, so the log pipeline has
-    /// no equivalent field and `OTEL_BLRP_EXPORT_TIMEOUT` is not honoured.
+    /// no equivalent field and `OTEL_BLRP_EXPORT_TIMEOUT` is not read at
+    /// all. And even for traces the value is validated but not applied:
+    /// the thread-based batch processor ignores it (see `batch_config`
+    /// in `crate::tracing`).
     pub(crate) export_timeout: Option<Duration>,
     /// Maximum queued spans or logs (`OTEL_BSP_MAX_QUEUE_SIZE` /
     /// `OTEL_BLRP_MAX_QUEUE_SIZE`). A full queue drops the record; it
@@ -43,6 +46,8 @@ pub(crate) struct BatchSettings {
     /// `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE`).
     pub(crate) max_export_batch_size: Option<usize>,
     /// Maximum concurrent exports, traces only
-    /// (`OTEL_BSP_MAX_CONCURRENT_EXPORTS`).
+    /// (`OTEL_BSP_MAX_CONCURRENT_EXPORTS`). Validated but not applied:
+    /// the thread-based batch processor ignores it, like
+    /// `export_timeout` above.
     pub(crate) max_concurrent_exports: Option<usize>,
 }

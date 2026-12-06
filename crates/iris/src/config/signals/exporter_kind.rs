@@ -8,6 +8,10 @@ use std::str::FromStr;
 /// `OTEL_METRICS_EXPORTER`, and `OTEL_LOGS_EXPORTER` environment variables
 /// (`otlp`, `console`, `none`, plus `prometheus` for metrics), or with the
 /// signal builder's `exporter_kind` method.
+///
+/// Non-exhaustive: new exporter kinds may be added in a minor release,
+/// so match on it with a wildcard arm.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ExporterKind {
     /// Export over OTLP (default). Needs an endpoint, or nothing is sent.

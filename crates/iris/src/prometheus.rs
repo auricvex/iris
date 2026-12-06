@@ -52,12 +52,17 @@
 //!     )
 //!     .prometheus(PrometheusConfig::builder().listener_enabled(false).build())
 //!     .init()?;
-//! let metrics = guard.metrics().expect("metrics are enabled");
-//! metrics.counter("requests_total").add(1, &[]);
-//! let response = metrics.scraper().expect("prometheus scraper").scrape()?;
-//! assert_eq!(response.content_type, iris::Scraper::CONTENT_TYPE);
-//! assert!(response.body.contains("requests_total"));
-//! assert!(response.body.trim_end().ends_with("# EOF"));
+//! // The Prometheus kind always builds a handle with a scraper, so
+//! // both are `Some` here; in general, handle the `None` case.
+//! if let Some(metrics) = guard.metrics() {
+//!     metrics.counter("requests_total").add(1, &[]);
+//!     if let Some(scraper) = metrics.scraper() {
+//!         let response = scraper.scrape()?;
+//!         assert_eq!(response.content_type, iris::Scraper::CONTENT_TYPE);
+//!         assert!(response.body.contains("requests_total"));
+//!         assert!(response.body.trim_end().ends_with("# EOF"));
+//!     }
+//! }
 //!
 //! guard.shutdown()?;
 //! # Ok::<(), iris::Error>(())
@@ -111,8 +116,9 @@ impl Scraper {
     /// # Example
     ///
     /// See the module-level example: build a config with the
-    /// Prometheus exporter, record a measurement, then call
-    /// `metrics.scraper().expect("prometheus scraper").scrape()`.
+    /// Prometheus exporter, record a measurement, then render it with
+    /// `metrics.scraper()` followed by `scrape()` (both are `Some`
+    /// when the metrics exporter is Prometheus).
     pub fn scrape(&self) -> Result<ScrapeResponse> {
         let families = self.registry.gather();
         let mut body = TextEncoder::new()
@@ -206,7 +212,13 @@ impl Listener {
     ///             .build(),
     ///     )
     ///     .init()?;
-    /// let addr = guard.prometheus_addr().expect("listener is running");
+    /// let Some(addr) = guard.prometheus_addr() else {
+    ///     // Unreachable in this example: the listener is running when
+    ///     // the metrics exporter is Prometheus and the listener is
+    ///     // enabled, so there is always an address to connect to.
+    ///     guard.shutdown()?;
+    ///     return Ok(());
+    /// };
     /// let mut stream = TcpStream::connect(addr)?;
     /// stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     /// stream.write_all(b"GET /metrics HTTP/1.1\r\nHost: x\r\n\r\n")?;

@@ -1,3 +1,11 @@
+# Dependabot keeps Cargo and GitHub Actions dependencies up to date.
+#
+# Note: the OpenTelemetry family is pinned exactly in the root Cargo.toml
+# (upstream is pre-1.0 and minor releases break APIs), so a Dependabot PR
+# that bumps opentelemetry-*, tracing-opentelemetry, or
+# opentelemetry-resource-detectors needs a careful review — run the full
+# `just ci` gate and check the upstream changelog before merging. Never
+# merge a dependency bump that turns a pin into a float.
 version: 2
 updates:
   - package-ecosystem: "cargo"
