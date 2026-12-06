@@ -17,17 +17,22 @@ pub(crate) mod batch;
 pub mod builder;
 pub mod credentials;
 pub mod exporter;
+pub mod file;
 pub mod level;
+pub mod prometheus;
 pub mod propagation;
 pub mod protocol;
 pub(crate) mod resolve;
 pub mod sampling;
 pub mod signals;
+pub mod tls;
 
 pub use builder::ConfigBuilder;
-pub use credentials::Credentials;
-pub use exporter::{Compression, Exporter, ExporterBuilder};
+pub use credentials::{Credentials, TokenCallback};
+pub use exporter::{Compression, Exporter, ExporterBuilder, RetryPolicy};
+pub use file::{FileAppenderConfig, FileAppenderConfigBuilder, Rotation};
 pub use level::{Format, Level, resolve_format};
+pub use prometheus::{PrometheusConfig, PrometheusConfigBuilder};
 pub use propagation::Propagator;
 pub use protocol::Protocol;
 pub use sampling::{ParentBased, Sampling};
@@ -35,6 +40,9 @@ pub use signals::{
     ExporterKind, LogsConfig, LogsConfigBuilder, MetricsConfig, MetricsConfigBuilder,
     TracingConfig, TracingConfigBuilder, View,
 };
+#[allow(unused_imports)] // only used from transport/ (compiled out without it)
+pub(crate) use tls::LoadedTls;
+pub use tls::TlsConfig;
 
 /// Resolved configuration for the observability stack.
 ///
@@ -61,6 +69,9 @@ pub struct Config {
     pub(crate) logs: Option<LogsConfig>,
     /// `Some(config)` = metrics enabled, `None` = disabled.
     pub(crate) metrics: Option<MetricsConfig>,
+    /// Prometheus scrape settings: standalone listener address, path,
+    /// and whether `init()` starts the listener.
+    pub(crate) prometheus: PrometheusConfig,
     /// Context propagators, in order (default `TraceContext` + `Baggage`).
     pub(crate) propagators: Vec<Propagator>,
     pub(crate) enable_console_output: bool,
@@ -71,6 +82,9 @@ pub struct Config {
     pub(crate) allowed_crates: Vec<String>,
     pub(crate) custom_filters: Vec<String>,
     pub(crate) custom_attributes: Vec<(String, String)>,
+    /// `Some(config)` = also write JSON log lines to rolling files,
+    /// `None` = console only. See [`FileAppenderConfig`].
+    pub(crate) file_appender: Option<FileAppenderConfig>,
 }
 
 impl Default for Config {
@@ -85,6 +99,7 @@ impl Default for Config {
             tracing: Some(TracingConfig::default()),
             logs: Some(LogsConfig::default()),
             metrics: Some(MetricsConfig::default()),
+            prometheus: PrometheusConfig::default(),
             propagators: vec![Propagator::TraceContext, Propagator::Baggage],
             enable_console_output: true,
             log_level: Level::Info,
@@ -92,6 +107,7 @@ impl Default for Config {
             allowed_crates: Vec::new(),
             custom_filters: Vec::new(),
             custom_attributes: Vec::new(),
+            file_appender: None,
         }
     }
 }

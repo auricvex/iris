@@ -32,8 +32,8 @@ pub enum ExporterKind {
     Disabled,
     /// Export via Prometheus scraping (metrics only).
     ///
-    /// The scrape handler and standalone listener arrive in MS4 (M13);
-    /// until then metrics are collected but not exported anywhere.
+    /// Rendered by the `prometheus` module: a mountable `/metrics`
+    /// handler plus an optional standalone listener (`:9464`).
     Prometheus,
 }
 

@@ -82,18 +82,23 @@
 //! The default features are `traces`, `logs`, `metrics`, and `otlp-http`
 //! — all three signals over OTLP/HTTP+protobuf, with no async runtime
 //! required. `otlp-grpc` and `otlp-json` are opt-in transports; `tokio`
-//! adds [`Guard::shutdown_async`]. `--no-default-features` still builds.
+//! adds [`Guard::shutdown_async`]; `prometheus` adds the Prometheus
+//! scrape endpoint (a mountable handler plus a standalone `:9464`
+//! listener). `--no-default-features` still builds.
 //!
 //! # Layout
 //!
 //! `lib.rs` is a facade: docs plus re-exports. The real code lives in one
 //! module per concern (`config`, `env`, `transport`, `tracing`, `metrics`,
-//! `logs`, `span`, `filter`, `redaction`, `guard`, `init`, `propagate`),
+//! `logs`, `span`, `filter`, `redaction`, `guard`, `init`, `propagate`,
+//! `console`, `file_appender`, `prometheus`),
 //! and a crate is only split out when a trigger fires (see `AGENTS.md` §9).
 
 pub mod config;
+pub(crate) mod console;
 pub(crate) mod env;
 pub mod error;
+pub mod file_appender;
 pub mod filter;
 pub mod guard;
 pub(crate) mod init;
@@ -106,6 +111,8 @@ pub mod macros;
 pub(crate) mod logs;
 #[cfg(feature = "metrics")]
 pub mod metrics;
+#[cfg(all(feature = "metrics", feature = "prometheus"))]
+pub mod prometheus;
 pub mod redaction;
 #[cfg(feature = "traces")]
 pub mod span;
@@ -122,10 +129,13 @@ pub(crate) mod transport;
 // instruments, `KeyValue`).
 pub use config::{
     Compression, Config, ConfigBuilder, Credentials, Exporter, ExporterBuilder, ExporterKind,
-    Format, Level, LogsConfig, LogsConfigBuilder, MetricsConfig, MetricsConfigBuilder, ParentBased,
-    Propagator, Protocol, Sampling, TracingConfig, TracingConfigBuilder, View, resolve_format,
+    FileAppenderConfig, FileAppenderConfigBuilder, Format, Level, LogsConfig, LogsConfigBuilder,
+    MetricsConfig, MetricsConfigBuilder, ParentBased, PrometheusConfig, PrometheusConfigBuilder,
+    Propagator, Protocol, RetryPolicy, Rotation, Sampling, TlsConfig, TokenCallback, TracingConfig,
+    TracingConfigBuilder, View, resolve_format,
 };
 pub use error::{Error, Result};
+pub use file_appender::FileAppender;
 pub use filter::FilterBuilder;
 pub use guard::Guard;
 pub use init::init_with_config;
@@ -142,6 +152,8 @@ pub use opentelemetry_sdk::metrics::{Aggregation, InstrumentKind};
 // `TracingConfigBuilder::custom_sampler`. These are the only SDK types
 // in iris's public API; everything else stays behind the facade.
 pub use opentelemetry_sdk::trace::{SamplingDecision, SamplingResult, ShouldSample};
+#[cfg(all(feature = "metrics", feature = "prometheus"))]
+pub use prometheus::{Listener, ScrapeResponse, Scraper};
 pub use redaction::Redactor;
 #[cfg(feature = "traces")]
 pub use span::{InstrumentedResult, SpanExt, TimingContext, record_error};

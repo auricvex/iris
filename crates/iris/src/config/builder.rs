@@ -4,7 +4,8 @@ use super::resolve::{
     exporter_from_env, logs_from_env, metrics_from_env, take_attr, tracing_from_env,
 };
 use super::{
-    Config, Exporter, Format, Level, LogsConfig, MetricsConfig, Propagator, TracingConfig,
+    Config, Exporter, FileAppenderConfig, Format, Level, LogsConfig, MetricsConfig,
+    PrometheusConfig, Propagator, TracingConfig,
 };
 use crate::env::EnvConfig;
 
@@ -42,6 +43,7 @@ pub struct ConfigBuilder {
     tracing: Maybe<TracingConfig>,
     logs: Maybe<LogsConfig>,
     metrics: Maybe<MetricsConfig>,
+    prometheus: Option<PrometheusConfig>,
     propagators: Option<Vec<Propagator>>,
     enable_console_output: Option<bool>,
     log_level: Option<Level>,
@@ -49,6 +51,8 @@ pub struct ConfigBuilder {
     allowed_crates: Vec<String>,
     custom_filters: Vec<String>,
     custom_attributes: Vec<(String, String)>,
+    /// Rolling file log appender settings; `None` = console only.
+    file_appender: Option<FileAppenderConfig>,
 }
 
 /// Tri-state for an optional sub-config: unset (use defaults),
@@ -158,6 +162,26 @@ impl ConfigBuilder {
     #[must_use]
     pub fn disable_metrics(mut self) -> Self {
         self.metrics = Maybe::Disabled;
+        self
+    }
+
+    /// Set the Prometheus scrape configuration: the standalone
+    /// listener's address and path, and whether `init()` starts it.
+    /// Only applies when the metrics exporter is Prometheus; without
+    /// this call the defaults apply (listener enabled, `0.0.0.0:9464`,
+    /// `/metrics`).
+    #[must_use]
+    pub fn prometheus(mut self, config: PrometheusConfig) -> Self {
+        self.prometheus = Some(config);
+        self
+    }
+
+    /// Also write JSON log lines to rolling files, with the given
+    /// settings. Without this call there is no file output. The files
+    /// get the same events (and the same env-filter) as the console.
+    #[must_use]
+    pub fn file_appender(mut self, config: FileAppenderConfig) -> Self {
+        self.file_appender = Some(config);
         self
     }
 
@@ -330,6 +354,7 @@ impl ConfigBuilder {
             tracing,
             logs,
             metrics,
+            prometheus: self.prometheus.unwrap_or_default(),
             propagators: self
                 .propagators
                 .or_else(|| env.propagators.clone())
@@ -340,6 +365,7 @@ impl ConfigBuilder {
             allowed_crates: self.allowed_crates,
             custom_filters: self.custom_filters,
             custom_attributes,
+            file_appender: self.file_appender,
         })
     }
 }

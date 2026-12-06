@@ -3,6 +3,8 @@
 //! [`Guard::shutdown`] is the reporting path.
 
 use std::fmt::{Debug, Formatter};
+#[cfg(all(feature = "metrics", feature = "prometheus"))]
+use std::net::SocketAddr;
 
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::trace::SdkTracerProvider;
@@ -10,6 +12,8 @@ use opentelemetry_sdk::trace::SdkTracerProvider;
 use crate::error::{Error, Result};
 #[cfg(feature = "metrics")]
 use crate::metrics::Metrics;
+#[cfg(all(feature = "metrics", feature = "prometheus"))]
+use crate::prometheus::Listener;
 
 /// Guard managing the lifecycle of the observability stack.
 ///
@@ -23,6 +27,13 @@ pub struct Guard {
     pub(crate) log_provider: Option<SdkLoggerProvider>,
     #[cfg(feature = "metrics")]
     pub(crate) metrics: Option<Metrics>,
+    // M13: the standalone Prometheus listener started by `init()`;
+    // `None` when the metrics exporter is not Prometheus or the
+    // listener is disabled in [`crate::config::PrometheusConfig`].
+    #[cfg(all(feature = "metrics", feature = "prometheus"))]
+    pub(crate) prometheus_listener: Option<Listener>,
+    // M12: the rolling file writer, if one was configured.
+    pub(crate) file_appender: Option<crate::file_appender::FileAppender>,
     pub(crate) service_name: String,
 }
 
@@ -34,6 +45,11 @@ impl Debug for Guard {
         debug.field("logs", &self.log_provider.is_some());
         #[cfg(feature = "metrics")]
         debug.field("metrics", &self.metrics.is_some());
+        // M13: whether a Prometheus listener is held.
+        #[cfg(all(feature = "metrics", feature = "prometheus"))]
+        debug.field("prometheus_listener", &self.prometheus_listener.is_some());
+        // M12: whether a file writer is held.
+        debug.field("file_appender", &self.file_appender.is_some());
         debug.finish_non_exhaustive()
     }
 }
@@ -47,6 +63,16 @@ impl Guard {
         self.metrics.as_ref()
     }
 
+    /// Get the address the Prometheus standalone listener is bound to,
+    /// if it is running. `None` when the metrics exporter is not
+    /// Prometheus or the listener is disabled in
+    /// [`crate::config::PrometheusConfig`].
+    #[cfg(all(feature = "metrics", feature = "prometheus"))]
+    #[must_use]
+    pub fn prometheus_addr(&self) -> Option<SocketAddr> {
+        self.prometheus_listener.as_ref().map(Listener::local_addr)
+    }
+
     /// Get the service name.
     #[must_use]
     pub fn service_name(&self) -> &str {
@@ -55,8 +81,9 @@ impl Guard {
 
     /// Flush all pending telemetry without shutting down.
     ///
-    /// Flushes the trace, log, and metrics providers. Every provider is
-    /// flushed even if an earlier one fails; the first error is returned.
+    /// Flushes the trace, log, and metrics providers, and the file
+    /// writer when one is configured. Every provider is flushed even if
+    /// an earlier one fails; the first error is returned.
     ///
     /// # Errors
     ///
@@ -83,6 +110,14 @@ impl Guard {
                 }
             }
         }
+        // M12: the file writer flushes with everything else.
+        if let Some(appender) = &self.file_appender {
+            if let Err(error) = appender.flush() {
+                if first.is_none() {
+                    first = Some(Error::shutdown(format!("file appender flush: {error}")));
+                }
+            }
+        }
         match first {
             Some(error) => Err(error),
             None => Ok(()),
@@ -106,12 +141,33 @@ impl Guard {
         let mut first =
             shutdown_providers(self.trace_provider.take(), self.log_provider.take()).err();
         #[cfg(not(feature = "metrics"))]
-        let first = shutdown_providers(self.trace_provider.take(), self.log_provider.take()).err();
+        let mut first =
+            shutdown_providers(self.trace_provider.take(), self.log_provider.take()).err();
+        // M13: stop accepting scrapes before shutting down the
+        // providers, so no scrape races provider shutdown.
+        #[cfg(all(feature = "metrics", feature = "prometheus"))]
+        if let Some(listener) = self.prometheus_listener.take() {
+            if let Err(error) = listener.stop() {
+                if first.is_none() {
+                    first = Some(error);
+                }
+            }
+        }
         #[cfg(feature = "metrics")]
         if let Some(metrics) = self.metrics.take() {
             if let Err(error) = metrics.shutdown() {
                 if first.is_none() {
                     first = Some(error);
+                }
+            }
+        }
+        // M12: flush the file writer last, then drop it, so a second
+        // shutdown is a no-op for the file too. `first` is `mut` in both
+        // feature configurations for exactly this block.
+        if let Some(appender) = self.file_appender.take() {
+            if let Err(error) = appender.flush() {
+                if first.is_none() {
+                    first = Some(Error::shutdown(format!("file appender flush: {error}")));
                 }
             }
         }
@@ -137,16 +193,38 @@ impl Guard {
         let log_provider = self.log_provider.take();
         #[cfg(feature = "metrics")]
         let metrics = self.metrics.take();
+        // M12: the file writer moves into the blocking task with the
+        // providers, and is flushed there.
+        let file_appender = self.file_appender.take();
+        // M13: the Prometheus listener moves in too, and is stopped
+        // there before the providers shut down.
+        #[cfg(all(feature = "metrics", feature = "prometheus"))]
+        let prometheus_listener = self.prometheus_listener.take();
         tokio::task::spawn_blocking(move || {
             #[cfg(feature = "metrics")]
             let mut first = shutdown_providers(trace_provider, log_provider).err();
             #[cfg(not(feature = "metrics"))]
-            let first = shutdown_providers(trace_provider, log_provider).err();
+            let mut first = shutdown_providers(trace_provider, log_provider).err();
+            #[cfg(all(feature = "metrics", feature = "prometheus"))]
+            if let Some(listener) = prometheus_listener {
+                if let Err(error) = listener.stop() {
+                    if first.is_none() {
+                        first = Some(error);
+                    }
+                }
+            }
             #[cfg(feature = "metrics")]
             if let Some(metrics) = metrics {
                 if let Err(error) = metrics.shutdown() {
                     if first.is_none() {
                         first = Some(error);
+                    }
+                }
+            }
+            if let Some(appender) = file_appender {
+                if let Err(error) = appender.flush() {
+                    if first.is_none() {
+                        first = Some(Error::shutdown(format!("file appender flush: {error}")));
                     }
                 }
             }

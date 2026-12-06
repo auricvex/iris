@@ -11,11 +11,21 @@ use opentelemetry_otlp::MetricExporter;
 #[cfg(feature = "traces")]
 use opentelemetry_otlp::SpanExporter;
 use opentelemetry_otlp::WithExportConfig;
+#[cfg(any(feature = "otlp-http", feature = "otlp-json"))]
+use opentelemetry_otlp::WithHttpConfig;
 
 #[cfg(feature = "otlp-grpc")]
-use super::{apply_grpc_compression, apply_grpc_credentials, require_tokio_runtime};
+use super::{
+    apply_grpc_compression, apply_grpc_credentials, apply_grpc_retry, apply_grpc_rotating,
+    build_grpc_tls_config, require_tokio_runtime,
+};
 #[cfg(any(feature = "otlp-http", feature = "otlp-json"))]
-use super::{apply_http_compression, apply_http_credentials, http_endpoint};
+use super::{
+    apply_http_compression, apply_http_credentials, apply_http_retry, build_http_client,
+    http_endpoint,
+};
+#[cfg(feature = "otlp-grpc")]
+use crate::config::Credentials;
 use crate::config::{Exporter, Protocol};
 use crate::error::{Error, Result};
 
@@ -28,9 +38,12 @@ use crate::error::{Error, Result};
 /// The endpoint is used verbatim for gRPC, and suffixed with `/v1/traces`
 /// for HTTP, because the SDK does not append the signal path itself.
 ///
-/// Returns [`Error::InvalidConfig`] when no endpoint is configured or when
+/// Returns [`Error::InvalidConfig`] when no endpoint is configured, when
 /// the configured protocol needs a transport feature that is not enabled,
-/// and [`Error::ExporterBuild`] when the SDK rejects the configuration.
+/// or when the TLS configuration contradicts the endpoint (TLS settings
+/// with a non-`https://` endpoint, or skip-verify with gRPC), and
+/// [`Error::ExporterBuild`] when the SDK rejects the configuration (for
+/// example a malformed CA or identity PEM).
 #[cfg(feature = "traces")]
 pub(crate) fn build_span_exporter(config: &Exporter) -> Result<SpanExporter> {
     let Some(endpoint) = config.endpoint.as_deref() else {
@@ -47,6 +60,11 @@ pub(crate) fn build_span_exporter(config: &Exporter) -> Result<SpanExporter> {
                     .with_timeout(config.timeout);
                 let builder = apply_http_credentials(builder, &config.credentials);
                 let builder = apply_http_compression(builder, config.compression);
+                let builder = apply_http_retry(builder, config.retry_policy.as_ref());
+                let builder = match build_http_client(endpoint, config)? {
+                    Some(client) => builder.with_shared_http_client(client),
+                    None => builder,
+                };
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-http"))]
@@ -67,6 +85,11 @@ pub(crate) fn build_span_exporter(config: &Exporter) -> Result<SpanExporter> {
                     .with_protocol(opentelemetry_otlp::Protocol::HttpJson);
                 let builder = apply_http_credentials(builder, &config.credentials);
                 let builder = apply_http_compression(builder, config.compression);
+                let builder = apply_http_retry(builder, config.retry_policy.as_ref());
+                let builder = match build_http_client(endpoint, config)? {
+                    Some(client) => builder.with_shared_http_client(client),
+                    None => builder,
+                };
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-json"))]
@@ -87,15 +110,17 @@ pub(crate) fn build_span_exporter(config: &Exporter) -> Result<SpanExporter> {
                     .with_tonic()
                     .with_endpoint(endpoint)
                     .with_timeout(config.timeout);
-                let builder = if endpoint.starts_with("https://") {
-                    builder.with_tls_config(
-                        tonic::transport::ClientTlsConfig::new().with_webpki_roots(),
-                    )
-                } else {
-                    builder
+                let builder = match build_grpc_tls_config(endpoint, &config.tls)? {
+                    Some(tls_config) => builder.with_tls_config(tls_config),
+                    None => builder,
                 };
                 let builder = apply_grpc_credentials(builder, &config.credentials);
+                let builder = match &config.credentials {
+                    Credentials::Rotating(callback) => apply_grpc_rotating(builder, callback),
+                    _ => builder,
+                };
                 let builder = apply_grpc_compression(builder, config.compression);
+                let builder = apply_grpc_retry(builder, config.retry_policy.as_ref());
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-grpc"))]
@@ -129,6 +154,11 @@ pub(crate) fn build_log_exporter(config: &Exporter) -> Result<LogExporter> {
                     .with_timeout(config.timeout);
                 let builder = apply_http_credentials(builder, &config.credentials);
                 let builder = apply_http_compression(builder, config.compression);
+                let builder = apply_http_retry(builder, config.retry_policy.as_ref());
+                let builder = match build_http_client(endpoint, config)? {
+                    Some(client) => builder.with_shared_http_client(client),
+                    None => builder,
+                };
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-http"))]
@@ -149,6 +179,11 @@ pub(crate) fn build_log_exporter(config: &Exporter) -> Result<LogExporter> {
                     .with_protocol(opentelemetry_otlp::Protocol::HttpJson);
                 let builder = apply_http_credentials(builder, &config.credentials);
                 let builder = apply_http_compression(builder, config.compression);
+                let builder = apply_http_retry(builder, config.retry_policy.as_ref());
+                let builder = match build_http_client(endpoint, config)? {
+                    Some(client) => builder.with_shared_http_client(client),
+                    None => builder,
+                };
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-json"))]
@@ -169,15 +204,17 @@ pub(crate) fn build_log_exporter(config: &Exporter) -> Result<LogExporter> {
                     .with_tonic()
                     .with_endpoint(endpoint)
                     .with_timeout(config.timeout);
-                let builder = if endpoint.starts_with("https://") {
-                    builder.with_tls_config(
-                        tonic::transport::ClientTlsConfig::new().with_webpki_roots(),
-                    )
-                } else {
-                    builder
+                let builder = match build_grpc_tls_config(endpoint, &config.tls)? {
+                    Some(tls_config) => builder.with_tls_config(tls_config),
+                    None => builder,
                 };
                 let builder = apply_grpc_credentials(builder, &config.credentials);
+                let builder = match &config.credentials {
+                    Credentials::Rotating(callback) => apply_grpc_rotating(builder, callback),
+                    _ => builder,
+                };
                 let builder = apply_grpc_compression(builder, config.compression);
+                let builder = apply_grpc_retry(builder, config.retry_policy.as_ref());
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-grpc"))]
@@ -211,6 +248,11 @@ pub(crate) fn build_metric_exporter(config: &Exporter) -> Result<MetricExporter>
                     .with_timeout(config.timeout);
                 let builder = apply_http_credentials(builder, &config.credentials);
                 let builder = apply_http_compression(builder, config.compression);
+                let builder = apply_http_retry(builder, config.retry_policy.as_ref());
+                let builder = match build_http_client(endpoint, config)? {
+                    Some(client) => builder.with_shared_http_client(client),
+                    None => builder,
+                };
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-http"))]
@@ -231,6 +273,11 @@ pub(crate) fn build_metric_exporter(config: &Exporter) -> Result<MetricExporter>
                     .with_protocol(opentelemetry_otlp::Protocol::HttpJson);
                 let builder = apply_http_credentials(builder, &config.credentials);
                 let builder = apply_http_compression(builder, config.compression);
+                let builder = apply_http_retry(builder, config.retry_policy.as_ref());
+                let builder = match build_http_client(endpoint, config)? {
+                    Some(client) => builder.with_shared_http_client(client),
+                    None => builder,
+                };
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-json"))]
@@ -251,15 +298,17 @@ pub(crate) fn build_metric_exporter(config: &Exporter) -> Result<MetricExporter>
                     .with_tonic()
                     .with_endpoint(endpoint)
                     .with_timeout(config.timeout);
-                let builder = if endpoint.starts_with("https://") {
-                    builder.with_tls_config(
-                        tonic::transport::ClientTlsConfig::new().with_webpki_roots(),
-                    )
-                } else {
-                    builder
+                let builder = match build_grpc_tls_config(endpoint, &config.tls)? {
+                    Some(tls_config) => builder.with_tls_config(tls_config),
+                    None => builder,
                 };
                 let builder = apply_grpc_credentials(builder, &config.credentials);
+                let builder = match &config.credentials {
+                    Credentials::Rotating(callback) => apply_grpc_rotating(builder, callback),
+                    _ => builder,
+                };
                 let builder = apply_grpc_compression(builder, config.compression);
+                let builder = apply_grpc_retry(builder, config.retry_policy.as_ref());
                 builder.build().map_err(|e| Error::exporter_build(e.to_string()))
             }
             #[cfg(not(feature = "otlp-grpc"))]

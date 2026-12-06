@@ -18,7 +18,6 @@ use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 #[cfg(any(feature = "traces", feature = "logs", feature = "metrics"))]
 use opentelemetry_sdk::Resource;
-#[cfg(not(feature = "logs"))]
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 #[cfg(not(feature = "traces"))]
 use opentelemetry_sdk::trace::SdkTracerProvider;
@@ -67,7 +66,8 @@ impl ConfigBuilder {
 /// Returns an error if the configuration is invalid, if an exporter
 /// cannot be built, if a required cargo feature is missing (for example
 /// tracing without the `traces` feature, or an endpoint without any
-/// transport feature), or if a tracing subscriber is already set.
+/// transport feature), if the Prometheus listener cannot bind its
+/// address, or if a tracing subscriber is already set.
 pub fn init_with_config(config: Config) -> Result<Guard> {
     validate_sampling(&config)?;
     check_signal_features(
@@ -104,6 +104,9 @@ pub fn init_with_config(config: Config) -> Result<Guard> {
     #[cfg_attr(not(any(feature = "traces", feature = "logs")), allow(unused_mut))]
     let mut layers = base_layers(&config);
 
+    // M12: file appender, built before any provider (see `file_appender_layer`).
+    let file_appender = file_appender_layer(&config, &mut layers)?;
+
     #[cfg(feature = "traces")]
     let trace_provider = match config
         .tracing
@@ -117,7 +120,9 @@ pub fn init_with_config(config: Config) -> Result<Guard> {
             Some(provider)
         }
         Some(ExporterKind::Console) => {
-            let provider = crate::tracing::build_console_tracer_provider(&config, &resource)?;
+            // M12: finished spans print to stdout through the official
+            // stdout exporter (see `crate::console`).
+            let provider = crate::console::build_console_tracer_provider(&config, &resource)?;
             let tracer = provider.tracer(config.service_name.clone());
             layers.push(Box::new(OpenTelemetryLayer::new(tracer)));
             Some(provider)
@@ -128,39 +133,80 @@ pub fn init_with_config(config: Config) -> Result<Guard> {
     let trace_provider: Option<SdkTracerProvider> = None;
 
     #[cfg(feature = "logs")]
-    let log_provider =
-        match config.logs.as_ref().map(|logs| logs.exporter_kind.unwrap_or(ExporterKind::Otlp)) {
-            // Console logs need no provider: the fmt layer prints them.
-            Some(ExporterKind::Otlp) if exporting => {
-                let provider = crate::logs::build_logger_provider(&config, &resource)?;
-                layers.push(Box::new(OpenTelemetryTracingBridge::new(&provider)));
-                Some(provider)
-            }
-            _ => None,
-        };
+    let log_provider = build_log_provider(&config, &resource, exporting, &mut layers)?;
     #[cfg(not(feature = "logs"))]
     let log_provider: Option<SdkLoggerProvider> = None;
 
     #[cfg(feature = "metrics")]
-    let metrics = match config
-        .metrics
-        .as_ref()
-        .map(|metrics| metrics.exporter_kind.unwrap_or(ExporterKind::Otlp))
-    {
-        Some(ExporterKind::Otlp) if exporting => {
-            Some(crate::metrics::Metrics::new(&config, resource)?)
-        }
-        Some(ExporterKind::Console | ExporterKind::Prometheus) => {
-            Some(crate::metrics::Metrics::new(&config, resource)?)
-        }
-        _ => None,
-    };
+    let metrics = build_metrics(&config, resource, exporting)?;
+
+    #[cfg(all(feature = "metrics", feature = "prometheus"))]
+    let prometheus_listener = start_prometheus_listener(&config, metrics.as_ref())?;
 
     tracing_subscriber::registry()
         .with(layers)
         .try_init()
         .map_err(|_| Error::SubscriberAlreadySet)?;
 
+    log_initialized(&config, exporting);
+
+    Ok(Guard {
+        trace_provider,
+        log_provider,
+        #[cfg(feature = "metrics")]
+        metrics,
+        // M12: the file writer, flushed on shutdown (see `guard.rs`).
+        file_appender,
+        // M13: the Prometheus listener, stopped on shutdown.
+        #[cfg(all(feature = "metrics", feature = "prometheus"))]
+        prometheus_listener,
+        service_name: config.service_name,
+    })
+}
+
+/// Build the metrics handle for the configured exporter kind, if any.
+///
+/// OTLP export needs an endpoint; console and Prometheus kinds build
+/// without one. Returns `None` when metrics are disabled.
+#[cfg(feature = "metrics")]
+fn build_metrics(
+    config: &Config,
+    resource: Resource,
+    exporting: bool,
+) -> Result<Option<crate::metrics::Metrics>> {
+    match config.metrics.as_ref().map(|metrics| metrics.exporter_kind.unwrap_or(ExporterKind::Otlp))
+    {
+        Some(ExporterKind::Otlp) if exporting => {
+            Ok(Some(crate::metrics::Metrics::new(config, resource)?))
+        }
+        Some(ExporterKind::Console | ExporterKind::Prometheus) => {
+            Ok(Some(crate::metrics::Metrics::new(config, resource)?))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// Start the Prometheus standalone listener, if metrics use the
+/// Prometheus exporter (the handle then carries a scraper) and the
+/// listener is enabled in `PrometheusConfig`. Binds before the
+/// subscriber is installed, so a taken port fails init instead of
+/// half-initializing.
+#[cfg(all(feature = "metrics", feature = "prometheus"))]
+fn start_prometheus_listener(
+    config: &Config,
+    metrics: Option<&crate::metrics::Metrics>,
+) -> Result<Option<crate::prometheus::Listener>> {
+    if !config.prometheus.listener_enabled {
+        return Ok(None);
+    }
+    match metrics.and_then(|metrics| metrics.scraper()) {
+        Some(scraper) => Ok(Some(crate::prometheus::Listener::start(scraper, &config.prometheus)?)),
+        None => Ok(None),
+    }
+}
+
+/// Log the one line that says whether telemetry is being exported.
+fn log_initialized(config: &Config, exporting: bool) {
     if exporting {
         tracing::info!(
             service.name = %config.service_name,
@@ -176,14 +222,6 @@ pub fn init_with_config(config: Config) -> Result<Guard> {
             "Observability initialized (console only — no OTLP endpoint configured, telemetry is not being exported)",
         );
     }
-
-    Ok(Guard {
-        trace_provider,
-        log_provider,
-        #[cfg(feature = "metrics")]
-        metrics,
-        service_name: config.service_name,
-    })
 }
 
 /// Fail loudly when a configured signal lacks its cargo feature, never
@@ -235,6 +273,62 @@ fn base_layers(config: &Config) -> Vec<Box<dyn Layer<Registry> + Send + Sync>> {
         }
     }
     layers
+}
+
+/// Open the file appender and push its JSON layer, if configured.
+///
+/// Returns the appender — kept alive by the guard for flushing — or
+/// `None` when no file appender is configured. The layer writes JSON
+/// lines (with trace/span IDs, like the console JSON format) to
+/// rolling daily files; see `crate::file_appender`.
+///
+/// # Errors
+///
+/// Returns an error when the appender cannot be built (for example a
+/// missing directory or an unopenable log file).
+fn file_appender_layer(
+    config: &Config,
+    layers: &mut Vec<Box<dyn Layer<Registry> + Send + Sync>>,
+) -> Result<Option<crate::file_appender::FileAppender>> {
+    let Some(file_config) = &config.file_appender else { return Ok(None) };
+    let appender = crate::file_appender::FileAppender::new(file_config)?;
+    let format = JsonWithTraceIds { inner: fmt::format::json() };
+    let layer = fmt::layer().json().event_format(format).with_writer(appender.clone());
+    layers.push(Box::new(layer.with_ansi(false)));
+    Ok(Some(appender))
+}
+
+/// Build the log provider for the configured kind, pushing the
+/// `OpenTelemetryTracingBridge` layer for it.
+///
+/// OTLP needs an endpoint (`exporting`); console prints log records to
+/// stdout through the official stdout exporter (M12, see
+/// `crate::console`). Any other kind builds no provider.
+///
+/// # Errors
+///
+/// Returns an error when the provider cannot be built.
+#[cfg(feature = "logs")]
+fn build_log_provider(
+    config: &Config,
+    resource: &Resource,
+    exporting: bool,
+    layers: &mut Vec<Box<dyn Layer<Registry> + Send + Sync>>,
+) -> Result<Option<SdkLoggerProvider>> {
+    let kind = config.logs.as_ref().map(|logs| logs.exporter_kind.unwrap_or(ExporterKind::Otlp));
+    let provider = match kind {
+        Some(ExporterKind::Otlp) if exporting => {
+            Some(crate::logs::build_logger_provider(config, resource)?)
+        }
+        Some(ExporterKind::Console) => {
+            Some(crate::console::build_console_logger_provider(config, resource)?)
+        }
+        _ => None,
+    };
+    if let Some(provider) = &provider {
+        layers.push(Box::new(OpenTelemetryTracingBridge::new(provider)));
+    }
+    Ok(provider)
 }
 
 /// JSON console formatter that adds the current span's OpenTelemetry

@@ -105,6 +105,35 @@ mod tests {
             .expect("a provider with custom batch settings must build");
     }
 
+    #[test]
+    fn batch_config_defaults_match_the_spec() {
+        // With nothing set, the SDK defaults apply: 1s delay, 2048 queue,
+        // 512 batch. There is no export-timeout field to pin: in the
+        // thread-based build the SDK struct has no such field at all (it
+        // exists only behind the experimental async log-processor
+        // feature), even though the spec default is 30s. `BatchConfig`
+        // fields are private, so assert through the debug rendering,
+        // qualified by field name so one value cannot match another.
+        let debug = format!("{:?}", batch_config(&BatchSettings::default()));
+        assert!(debug.contains("scheduled_delay: 1s"), "{debug}");
+        assert!(debug.contains("max_queue_size: 2048"), "{debug}");
+        assert!(debug.contains("max_export_batch_size: 512"), "{debug}");
+    }
+
+    #[test]
+    fn batch_config_applies_set_fields() {
+        let settings = BatchSettings {
+            schedule_delay: Some(std::time::Duration::from_millis(500)),
+            max_queue_size: Some(512),
+            max_export_batch_size: Some(128),
+            ..Default::default()
+        };
+        let debug = format!("{:?}", batch_config(&settings));
+        assert!(debug.contains("scheduled_delay: 500ms"), "{debug}");
+        assert!(debug.contains("max_queue_size: 512"), "{debug}");
+        assert!(debug.contains("max_export_batch_size: 128"), "{debug}");
+    }
+
     /// JSON console lines carry the current span's `trace_id`/`span_id`.
     ///
     /// Lives here rather than in `init`'s tests: `init.rs` is at its

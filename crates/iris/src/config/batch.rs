@@ -4,6 +4,17 @@
 //! the spec default unless the matching `OTEL_BSP_*` / `OTEL_BLRP_*`
 //! environment variable sets it. Builder methods and environment variables
 //! write the same fields, so precedence stays builder > env > default.
+//!
+//! Drop counting: a full queue drops the record and never backpressures
+//! the request path, and export never does I/O on the request path (the
+//! processors enqueue and return; a worker thread exports). The SDK
+//! counts those drops internally — `opentelemetry_sdk` 0.33.1 keeps a
+//! private `AtomicUsize` in each processor
+//! (`BatchSpanProcessor::dropped_spans_count`,
+//! `BatchLogProcessor::dropped_logs_count`) — and reports the total only
+//! as a `tracing` log event at shutdown. There is no public API to read
+//! the count, so iris cannot surface one without inventing it, and does
+//! not. The periodic metrics reader has no queue and drops nothing.
 
 use std::time::Duration;
 
@@ -24,8 +35,9 @@ pub(crate) struct BatchSettings {
     /// no equivalent field and `OTEL_BLRP_EXPORT_TIMEOUT` is not honoured.
     pub(crate) export_timeout: Option<Duration>,
     /// Maximum queued spans or logs (`OTEL_BSP_MAX_QUEUE_SIZE` /
-    /// `OTEL_BLRP_MAX_QUEUE_SIZE`). A full queue drops and counts; it
-    /// never backpressures the request path.
+    /// `OTEL_BLRP_MAX_QUEUE_SIZE`). A full queue drops the record; it
+    /// never backpressures the request path. The SDK counts drops
+    /// internally but exposes no count to read (see the module docs).
     pub(crate) max_queue_size: Option<usize>,
     /// Maximum spans or logs per batch (`OTEL_BSP_MAX_EXPORT_BATCH_SIZE` /
     /// `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE`).

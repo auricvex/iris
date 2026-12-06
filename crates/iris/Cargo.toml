@@ -20,17 +20,21 @@ categories.workspace = true
 # `--no-default-features` must still build.
 [features]
 default = ["traces", "logs", "metrics", "otlp-http"]
-traces = ["dep:opentelemetry-otlp", "opentelemetry-otlp/trace", "dep:tracing-opentelemetry", "dep:opentelemetry-resource-detectors", "dep:opentelemetry-zipkin", "dep:opentelemetry-aws", "dep:uuid"]
-logs = ["dep:opentelemetry-otlp", "opentelemetry-otlp/logs", "dep:opentelemetry-appender-tracing", "dep:opentelemetry-resource-detectors", "dep:uuid"]
-metrics = ["dep:opentelemetry-otlp", "opentelemetry-otlp/metrics", "dep:opentelemetry-resource-detectors", "dep:uuid", "dep:metrics", "opentelemetry_sdk/spec_unstable_metrics_views"]
-otlp-http = ["dep:opentelemetry-otlp", "opentelemetry-otlp/http-proto", "opentelemetry-otlp/reqwest-blocking-client", "opentelemetry-otlp/gzip-http", "dep:data-encoding"]
+traces = ["dep:opentelemetry-otlp", "opentelemetry-otlp/trace", "dep:tracing-opentelemetry", "dep:opentelemetry-resource-detectors", "dep:opentelemetry-zipkin", "dep:opentelemetry-aws", "dep:uuid", "dep:opentelemetry-stdout", "opentelemetry-stdout/trace"]
+logs = ["dep:opentelemetry-otlp", "opentelemetry-otlp/logs", "dep:opentelemetry-appender-tracing", "dep:opentelemetry-resource-detectors", "dep:uuid", "dep:opentelemetry-stdout", "opentelemetry-stdout/logs"]
+metrics = ["dep:opentelemetry-otlp", "opentelemetry-otlp/metrics", "dep:opentelemetry-resource-detectors", "dep:uuid", "dep:metrics", "opentelemetry_sdk/spec_unstable_metrics_views", "dep:opentelemetry-stdout", "opentelemetry-stdout/metrics"]
+otlp-http = ["dep:opentelemetry-otlp", "opentelemetry-otlp/http-proto", "opentelemetry-otlp/reqwest-blocking-client", "opentelemetry-otlp/gzip-http", "dep:data-encoding", "dep:reqwest", "dep:opentelemetry-http", "dep:async-trait"]
 otlp-grpc = ["tokio", "dep:tonic", "dep:opentelemetry-otlp", "opentelemetry-otlp/grpc-tonic", "opentelemetry-otlp/gzip-tonic", "opentelemetry-otlp/tls-roots", "opentelemetry-otlp/tls-ring", "opentelemetry_sdk/rt-tokio", "dep:data-encoding"]
-otlp-json = ["dep:opentelemetry-otlp", "opentelemetry-otlp/http-json", "opentelemetry-otlp/gzip-http", "dep:data-encoding"]
+otlp-json = ["dep:opentelemetry-otlp", "opentelemetry-otlp/http-json", "opentelemetry-otlp/gzip-http", "dep:data-encoding", "dep:reqwest", "dep:opentelemetry-http", "dep:async-trait"]
+prometheus = ["metrics", "dep:opentelemetry-prometheus", "dep:prometheus"]
 tokio = ["dep:tokio"]
 
 [dependencies]
 thiserror.workspace = true
 data-encoding = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
+opentelemetry-http = { workspace = true, optional = true }
+async-trait = { workspace = true, optional = true }
 opentelemetry.workspace = true
 opentelemetry_sdk.workspace = true
 opentelemetry-otlp = { workspace = true, optional = true }
@@ -45,6 +49,9 @@ opentelemetry-zipkin = { workspace = true, optional = true }
 opentelemetry-aws = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 metrics = { workspace = true, optional = true }
+opentelemetry-prometheus = { workspace = true, optional = true }
+prometheus = { workspace = true, optional = true }
+opentelemetry-stdout = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

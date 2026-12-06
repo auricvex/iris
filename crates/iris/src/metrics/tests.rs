@@ -22,7 +22,7 @@ use crate::config::signals::View;
 /// given metrics config (views and cardinality limit included).
 fn test_metrics(config: &MetricsConfig) -> (Metrics, InMemoryMetricExporter) {
     let exporter = InMemoryMetricExporterBuilder::new().build();
-    let provider = super::provider_builder(Resource::builder().build(), config)
+    let provider = super::provider::provider_builder(Resource::builder().build(), config)
         .expect("test provider builds")
         .with_periodic_exporter(exporter.clone())
         .build();
@@ -340,12 +340,12 @@ fn view_aggregation_drop_ignores_instrument() {
 #[test]
 fn invalid_view_fails_provider_build() {
     let zero = MetricsConfig::builder().view(View::new().name("bad").cardinality_limit(0)).build();
-    let error = super::provider_builder(Resource::builder().build(), &zero)
+    let error = super::provider::provider_builder(Resource::builder().build(), &zero)
         .expect_err("zero cardinality limit is rejected");
     assert!(error.to_string().contains("metrics view"));
 
     let bad_unit = MetricsConfig::builder().view(View::new().name("bad").unit("μs")).build();
-    assert!(super::provider_builder(Resource::builder().build(), &bad_unit).is_err());
+    assert!(super::provider::provider_builder(Resource::builder().build(), &bad_unit).is_err());
 }
 
 #[test]

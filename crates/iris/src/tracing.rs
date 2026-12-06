@@ -154,21 +154,6 @@ pub(crate) fn build_tracer_provider(
     }
 }
 
-/// Build a tracer provider that exports nowhere, for console output.
-///
-/// Spans are still created, sampled, and limited exactly as configured;
-/// there is just no exporter attached, so nothing leaves the process.
-/// The console `fmt` layer is what makes them visible.
-pub(crate) fn build_console_tracer_provider(
-    config: &Config,
-    resource: &Resource,
-) -> Result<SdkTracerProvider> {
-    let Some(tracing) = config.tracing.as_ref() else {
-        return Err(Error::invalid_config("tracing", "tracing is not configured"));
-    };
-    Ok(base_provider(resource, tracing).build())
-}
-
 #[cfg(test)]
 mod tests {
     use opentelemetry::trace::{
@@ -304,12 +289,36 @@ mod tests {
     fn batch_config_defaults_match_the_spec() {
         // With nothing set, the SDK defaults apply: 5s delay, 2048 queue,
         // 512 batch, 30s timeout, 1 concurrent export. `BatchConfig`
-        // fields are private, so assert through the debug rendering.
+        // fields are private, so assert through the debug rendering,
+        // qualified by field name so one value cannot match another.
         let debug = format!("{:?}", batch_config(&BatchSettings::default()));
-        assert!(debug.contains("5s"), "{debug}");
-        assert!(debug.contains("2048"), "{debug}");
-        assert!(debug.contains("512"), "{debug}");
-        assert!(debug.contains("30s"), "{debug}");
+        assert!(debug.contains("scheduled_delay: 5s"), "{debug}");
+        assert!(debug.contains("max_queue_size: 2048"), "{debug}");
+        assert!(debug.contains("max_export_batch_size: 512"), "{debug}");
+        assert!(debug.contains("max_export_timeout: 30s"), "{debug}");
+        assert!(debug.contains("max_concurrent_exports: 1"), "{debug}");
+    }
+
+    #[test]
+    fn batch_config_applies_set_fields_but_not_unwirable_ones() {
+        // The three fields the thread-based processor honours take the
+        // set values; export timeout and concurrent exports stay at the
+        // SDK defaults — SDK 0.33 gates them behind the experimental
+        // async batch processor, so setting them is validated but has no
+        // effect here (see `batch_config`).
+        let settings = BatchSettings {
+            schedule_delay: Some(std::time::Duration::from_millis(250)),
+            export_timeout: Some(std::time::Duration::from_secs(5)),
+            max_queue_size: Some(512),
+            max_export_batch_size: Some(128),
+            max_concurrent_exports: Some(4),
+        };
+        let debug = format!("{:?}", batch_config(&settings));
+        assert!(debug.contains("scheduled_delay: 250ms"), "{debug}");
+        assert!(debug.contains("max_queue_size: 512"), "{debug}");
+        assert!(debug.contains("max_export_batch_size: 128"), "{debug}");
+        assert!(debug.contains("max_export_timeout: 30s"), "{debug}");
+        assert!(debug.contains("max_concurrent_exports: 1"), "{debug}");
     }
 
     #[test]

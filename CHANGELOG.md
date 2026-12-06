@@ -59,6 +59,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `spec_unstable_metrics_views` enabled for the `metrics` feature
   (the only way to get allowed-attribute-keys Views in SDK 0.33).
 
+### MS4 transports & local dev (issues #9, #11, #12, #13)
+
+- Batching (M9): every `OTEL_BSP_*` / `OTEL_BLRP_*` /
+  `OTEL_METRIC_EXPORT_INTERVAL` value the SDK 0.33 API can honour is
+  wired to the processors, with the spec defaults pinned by tests (BSP
+  5000 ms / 2048 queue / 512 batch / 30 s; BLRP 1000 ms / 2048 / 512 /
+  30 s; metrics export every 60 s). A full queue drops and counts and
+  never backpressures the request path; export never does I/O on the
+  request path. Drop counts are NOT programmatically readable in SDK
+  0.33 (the counters are private) — totals appear only in the SDK's
+  shutdown log events, so `shutdown()` cannot report them yet (S6, v1.1).
+- Auth & TLS (M11): `Credentials::Rotating(TokenCallback)` for
+  short-lived tokens (callback runs on every export attempt, token
+  never logged, `Debug` redacted); `TlsConfig` with custom CA file,
+  mTLS client cert/key, and an `insecure_skip_verify` dev-only flag
+  (HTTP only, builder-only, loudly documented — gRPC rejects it);
+  `RetryPolicy` mapping onto the SDK's retry policy (default max 3,
+  exponential backoff + jitter, 429/502/503/504, honours `Retry-After`).
+  Header values are never logged. New deps: `reqwest` 0.13,
+  `opentelemetry-http` 0.33.1, `async-trait` 0.1.
+- Local dev (M12): per-signal console exporters via the official
+  `opentelemetry-stdout` 0.33.2 — `Console` now really exports (logs
+  appear twice: the `fmt` line plus the OTel record; escape hatch
+  `.console_output(false)`). Rolling file log appender
+  (`FileAppenderConfig`: directory, prefix, `Daily`/`Never` rotation,
+  keep-N retention) writing JSON lines with trace/span IDs, flushed on
+  `Guard` shutdown. The OTLP/JSON-lines file exporter stays S7 (v1.1).
+- Prometheus (M13): new `prometheus` feature
+  (`opentelemetry-prometheus` 0.33.1, `prometheus` 0.14): `Scraper` /
+  `ScrapeResponse` / `Listener`, a mountable `/metrics` handler and a
+  standalone listener (`:9464` by default, configurable address/path),
+  started by `init()` and stopped by `Guard` shutdown. OpenMetrics
+  rendering; exemplars are empty (SDK 0.33 has no exemplar filter).
+  Views and cardinality limits apply to the Prometheus reader too.
+
 ### MS2 configuration (issues #5–#8)
 
 - Full `OTEL_*` env-var set with builder > env > defaults precedence

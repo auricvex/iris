@@ -35,7 +35,7 @@
 //!
 //! # Views and cardinality
 //!
-//! Views ([`View`], configured with [`crate::config::MetricsConfigBuilder::view`])
+//! Views ([`crate::config::View`], configured with [`crate::config::MetricsConfigBuilder::view`])
 //! select instruments by name and kind and reshape their exported
 //! stream: rename, description, unit, attribute allowlist, aggregation,
 //! and a cardinality limit. The cardinality limit defaults to 2000
@@ -98,24 +98,26 @@ mod bridge;
 #[cfg(test)]
 mod tests;
 
+pub(crate) mod provider;
+
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
 pub use bridge::MetricsRecorder;
+use opentelemetry::KeyValue;
 use opentelemetry::metrics::{
     AsyncInstrument, Counter, Gauge, Histogram, HistogramBuilder, InstrumentBuilder, Meter,
     MeterProvider, ObservableCounter, ObservableGauge, ObservableUpDownCounter, UpDownCounter,
 };
-use opentelemetry::{Key, KeyValue};
 use opentelemetry_sdk::Resource;
-use opentelemetry_sdk::metrics::{
-    Instrument, MeterProviderBuilder, PeriodicReader, SdkMeterProvider, Stream,
-};
+use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
+use provider::provider_builder;
 
-use crate::config::signals::View;
 use crate::config::{Config, ExporterKind, MetricsConfig};
 use crate::error::{Error, Result};
+#[cfg(feature = "prometheus")]
+use crate::prometheus::Scraper;
 
 /// Metrics provider handle.
 ///
@@ -126,6 +128,9 @@ use crate::error::{Error, Result};
 pub struct Metrics {
     provider: Arc<SdkMeterProvider>,
     meter: Meter,
+    /// The scrape renderer, present only for the Prometheus kind.
+    #[cfg(feature = "prometheus")]
+    scraper: Option<Scraper>,
 }
 
 impl fmt::Debug for Metrics {
@@ -142,12 +147,15 @@ impl Metrics {
     /// For the `otlp` kind, builds the metric exporter, a periodic reader
     /// using the configured export interval (builder, then
     /// `OTEL_METRIC_EXPORT_INTERVAL`, then 60s), and the meter provider.
-    /// For the `console` and `prometheus` kinds the provider is built
-    /// with no reader: instruments work, but nothing is exported (the
-    /// Prometheus scrape handler arrives in MS4).
+    /// For the `console` kind the provider is built with the stdout
+    /// exporter on a periodic reader, printing measurements to stdout on
+    /// the configured export interval. For the `prometheus`
+    /// kind the provider is built with the Prometheus exporter as its
+    /// reader, and the handle keeps the scraper the handler and the
+    /// standalone listener render from (see the `prometheus` module).
     ///
     /// Views from the metrics config are applied to the provider in
-    /// both cases; an invalid view fails here with
+    /// every case; an invalid view fails here with
     /// [`Error::invalid_config`] naming the view, instead of being
     /// silently dropped when the first instrument is created.
     ///
@@ -156,7 +164,8 @@ impl Metrics {
     /// Returns [`Error::invalid_config`] when metrics are not configured,
     /// when the kind is `otlp` and no exporter is configured, when no
     /// transport feature (`otlp-http`, `otlp-grpc`, or `otlp-json`) is
-    /// enabled, or when a configured view is rejected by the SDK.
+    /// enabled, when the kind is `prometheus` and the `prometheus` cargo
+    /// feature is off, or when a configured view is rejected by the SDK.
     /// Returns an exporter-build error when the exporter cannot be
     /// constructed.
     pub(crate) fn new(config: &Config, resource: Resource) -> Result<Self> {
@@ -166,13 +175,46 @@ impl Metrics {
             .ok_or_else(|| Error::invalid_config("metrics", "metrics are not configured"))?;
         match metrics_config.exporter_kind.unwrap_or(ExporterKind::Otlp) {
             ExporterKind::Disabled => Err(Error::invalid_config("metrics", "metrics are disabled")),
-            ExporterKind::Console | ExporterKind::Prometheus => {
-                let provider = provider_builder(resource, metrics_config)?.build();
+            ExporterKind::Console => {
+                let exporter = opentelemetry_stdout::MetricExporter::default();
+                let reader = PeriodicReader::builder(exporter)
+                    .with_interval(
+                        metrics_config.export_interval.unwrap_or(Duration::from_secs(60)),
+                    )
+                    .build();
+                let provider =
+                    provider_builder(resource, metrics_config)?.with_reader(reader).build();
                 let meter = provider.meter("iris");
-                Ok(Self { provider: Arc::new(provider), meter })
+                Ok(Self {
+                    provider: Arc::new(provider),
+                    meter,
+                    #[cfg(feature = "prometheus")]
+                    scraper: None,
+                })
             }
+            #[cfg(feature = "prometheus")]
+            ExporterKind::Prometheus => Self::new_prometheus(metrics_config, resource),
+            #[cfg(not(feature = "prometheus"))]
+            ExporterKind::Prometheus => Err(Error::invalid_config(
+                "metrics",
+                "prometheus exporter requires the 'prometheus' cargo feature",
+            )),
             ExporterKind::Otlp => Self::new_otlp(config, metrics_config, resource),
         }
+    }
+
+    /// Build a metrics handle that exports via Prometheus scraping.
+    ///
+    /// The Prometheus exporter is the provider's reader, and the
+    /// returned handle keeps the [`Scraper`] bound to the exporter's
+    /// registry, so [`Self::scraper`] renders the same measurements the
+    /// provider collects.
+    #[cfg(feature = "prometheus")]
+    fn new_prometheus(metrics_config: &MetricsConfig, resource: Resource) -> Result<Self> {
+        let (exporter, scraper) = crate::prometheus::build_exporter()?;
+        let provider = provider_builder(resource, metrics_config)?.with_reader(exporter).build();
+        let meter = provider.meter("iris");
+        Ok(Self { provider: Arc::new(provider), meter, scraper: Some(scraper) })
     }
 
     /// Build a metrics handle that exports over OTLP.
@@ -195,7 +237,12 @@ impl Metrics {
                 .build();
             let provider = provider_builder(resource, metrics_config)?.with_reader(reader).build();
             let meter = provider.meter("iris");
-            Ok(Self { provider: Arc::new(provider), meter })
+            Ok(Self {
+                provider: Arc::new(provider),
+                meter,
+                #[cfg(feature = "prometheus")]
+                scraper: None,
+            })
         }
 
         #[cfg(not(any(feature = "otlp-http", feature = "otlp-grpc", feature = "otlp-json")))]
@@ -212,7 +259,12 @@ impl Metrics {
     #[cfg(test)]
     pub(crate) fn from_provider(provider: SdkMeterProvider) -> Self {
         let meter = provider.meter("iris");
-        Self { provider: Arc::new(provider), meter }
+        Self {
+            provider: Arc::new(provider),
+            meter,
+            #[cfg(feature = "prometheus")]
+            scraper: None,
+        }
     }
 
     /// Returns a meter with the given instrumentation scope name.
@@ -221,6 +273,16 @@ impl Metrics {
     /// or module instead of the default `iris` scope.
     pub fn meter(&self, name: &'static str) -> Meter {
         self.provider.meter(name)
+    }
+
+    /// Returns the Prometheus scraper, when the metrics exporter is
+    /// Prometheus. `None` for OTLP and console export: there is no
+    /// registry to render from. Use [`Scraper::scrape`] to render the
+    /// current metrics, or mount it on the application's own server.
+    #[cfg(feature = "prometheus")]
+    #[must_use]
+    pub fn scraper(&self) -> Option<&Scraper> {
+        self.scraper.as_ref()
     }
 
     /// Creates a `u64` counter on the default (`iris`) meter.
@@ -577,99 +639,5 @@ impl Bound<UpDownCounter<f64>> {
     /// Adds `value` to the up-down counter, using the attributes fixed at bind time.
     pub fn add(&self, value: f64) {
         self.instrument.add(value, &self.attributes);
-    }
-}
-
-/// Build a meter-provider builder with the configured views applied.
-///
-/// An invalid view fails here with [`Error::invalid_config`] naming the
-/// view, instead of being silently dropped when the first instrument is
-/// created: each view's stream is built here to validate its unit,
-/// cardinality limit, and histogram bucket boundaries.
-fn provider_builder(resource: Resource, config: &MetricsConfig) -> Result<MeterProviderBuilder> {
-    let mut builder = SdkMeterProvider::builder().with_resource(resource);
-    for view in effective_views(config) {
-        view_to_stream(&view).map_err(|reason| Error::invalid_config("metrics view", reason))?;
-        builder = builder.with_view(view_closure(view));
-    }
-    Ok(builder)
-}
-
-/// The views that take effect for a metrics config.
-///
-/// Every user view inherits the global cardinality limit when it does
-/// not set its own. When no views are configured, the global limit (if
-/// set) becomes one catch-all view; otherwise there are no views and the
-/// SDK default of 2000 applies everywhere.
-fn effective_views(config: &MetricsConfig) -> Vec<View> {
-    if config.views.is_empty() {
-        return match config.cardinality_limit {
-            Some(limit) => vec![View::new().cardinality_limit(limit)],
-            None => Vec::new(),
-        };
-    }
-    config
-        .views
-        .iter()
-        .map(|view| {
-            let mut view = view.clone();
-            if view.cardinality_limit.is_none() {
-                view.cardinality_limit = config.cardinality_limit;
-            }
-            view
-        })
-        .collect()
-}
-
-/// Build the SDK stream for a view, applying its overrides. The stream
-/// name, description, and unit fall back to the instrument's own values
-/// when the view leaves them unset; that fallback happens in the SDK
-/// pipeline, so this only sets what the view overrides.
-fn view_to_stream(view: &View) -> std::result::Result<Stream, String> {
-    let mut builder = Stream::builder();
-    if let Some(name) = &view.rename {
-        builder = builder.with_name(name.clone());
-    }
-    if let Some(description) = &view.description {
-        builder = builder.with_description(description.clone());
-    }
-    if let Some(unit) = &view.unit {
-        builder = builder.with_unit(unit.clone());
-    }
-    if let Some(aggregation) = &view.aggregation {
-        builder = builder.with_aggregation(aggregation.clone());
-    }
-    if let Some(keys) = &view.attribute_keys {
-        // The attribute allowlist needs the SDK's
-        // `spec_unstable_metrics_views` feature, enabled by the `metrics`
-        // cargo feature.
-        builder =
-            builder.with_allowed_attribute_keys(keys.iter().map(|key| Key::from(key.clone())));
-    }
-    if let Some(limit) = view.cardinality_limit {
-        builder = builder.with_cardinality_limit(limit);
-    }
-    builder.build().map_err(|error| error.to_string())
-}
-
-/// Turn a view into the closure the SDK provider builder expects: it
-/// matches by instrument name and kind, then builds the view's stream.
-/// A stream that fails to build is treated as "view does not apply",
-/// matching the SDK's own documented pattern; invalid views are already
-/// rejected by [`provider_builder`], so that cannot happen for a
-/// configured view.
-fn view_closure(view: View) -> impl Fn(&Instrument) -> Option<Stream> + Send + Sync + 'static {
-    move |instrument: &Instrument| {
-        if let Some(name) = &view.name {
-            if name != instrument.name() {
-                return None;
-            }
-        }
-        if let Some(kind) = view.kind {
-            if kind != instrument.kind() {
-                return None;
-            }
-        }
-        view_to_stream(&view).ok()
     }
 }

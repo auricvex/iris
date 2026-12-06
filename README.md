@@ -7,7 +7,8 @@ iris wraps the official OpenTelemetry Rust SDK (0.33.x, pinned exactly)
 instead of re-implementing it. One call sets up all three signals with
 sane defaults a beginner cannot get wrong, and knobs an operator can
 reach: per-signal enable/disable, OTLP/HTTP by default with gRPC and
-HTTP/JSON as features, full `OTEL_*` env support, spec sampling and
+HTTP/JSON as features, a Prometheus scrape endpoint as a feature,
+full `OTEL_*` env support, spec sampling and
 propagation, resource detection, visible export errors, and a shutdown
 that never loses the final batch or deadlocks.
 
@@ -25,6 +26,10 @@ that never loses the final batch or deadlocks.
 | `crates/iris/src/transport/` | OTLP exporter construction (HTTP, gRPC, JSON). |
 | `crates/iris/src/tracing.rs` | Tracer provider and sampling. |
 | `crates/iris/src/metrics.rs` + `metrics/bridge.rs` | `Metrics` handle, instruments, `metrics`-crate recorder bridge. |
+| `crates/iris/src/metrics/provider.rs` | Meter-provider construction shared by the readers. |
+| `crates/iris/src/console.rs` | Console exporters (stdout) for traces, logs, metrics. |
+| `crates/iris/src/file_appender.rs` | Rolling file log appender (daily rotation, keep-N). |
+| `crates/iris/src/prometheus.rs` | Prometheus scrape rendering, handler, standalone listener. |
 | `crates/iris/src/logs.rs` | Logger provider. |
 | `crates/iris/src/span.rs` | `SpanExt`, `InstrumentedResult`, `TimingContext`. |
 | `crates/iris/src/filter.rs` | `EnvFilter` building, `FilterBuilder`. |
@@ -108,6 +113,7 @@ See the crate docs (`cargo doc --open`) for the full API.
 | `otlp-http` | yes | OTLP/HTTP+protobuf, blocking reqwest, no tokio |
 | `otlp-grpc` | no | OTLP/gRPC via tonic (pulls tokio) |
 | `otlp-json` | no | OTLP/HTTP+JSON |
+| `prometheus` | no | Prometheus scrape endpoint: mountable handler + standalone `:9464` listener |
 | `tokio` | no | `shutdown_async`, gRPC runtime support |
 
 `--no-default-features` still builds.
@@ -130,7 +136,7 @@ traces. The two never empty each other.
 | Identity | `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SDK_DISABLED` |
 | Exporters (generic) | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_COMPRESSION` |
 | Exporters (per signal) | `OTEL_EXPORTER_OTLP_{TRACES,METRICS,LOGS}_{ENDPOINT,HEADERS,PROTOCOL,TIMEOUT,COMPRESSION}` |
-| Signal selection | `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` (`otlp` / `console` / `none`; `prometheus` also for metrics — scrape rendering arrives in MS4) |
+| Signal selection | `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` (`otlp` / `console` / `none`; `prometheus` also for metrics) |
 | Sampling | `OTEL_TRACES_SAMPLER` (`always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`; `jaeger_remote` is rejected), `OTEL_TRACES_SAMPLER_ARG` |
 | Propagation | `OTEL_PROPAGATORS` (default `tracecontext,baggage`; also `b3`, `b3multi`, `jaeger`, `xray`, `none`) |
 | Batching | `OTEL_BSP_SCHEDULE_DELAY`, `OTEL_BSP_EXPORT_TIMEOUT`, `OTEL_BSP_MAX_QUEUE_SIZE`, `OTEL_BSP_MAX_EXPORT_BATCH_SIZE`, `OTEL_BSP_MAX_CONCURRENT_EXPORTS`, `OTEL_BLRP_SCHEDULE_DELAY`, `OTEL_BLRP_MAX_QUEUE_SIZE`, `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE`, `OTEL_METRIC_EXPORT_INTERVAL` |
@@ -226,6 +232,10 @@ ignores both fields. OTLP/gRPC additionally requires a running Tokio
 runtime at exporter-build time (tonic spawns on it); without one,
 `init()` fails with a typed error instead of panicking — use
 HTTP+protobuf/JSON, or call `init()` from within a Tokio runtime.
+Batch-processor drop counts are likewise not programmatically readable
+in SDK 0.33 (the counters are private; totals appear only in the SDK's
+shutdown log events), so `shutdown()` cannot yet report dropped
+span/log counts — surfacing them is S6 diagnostics work in v1.1.
 
 ## Development
 

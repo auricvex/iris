@@ -47,6 +47,31 @@ uuid = { version = "1", features = ["v4"] }
 # `counter!`/`gauge!`/`histogram!` to OpenTelemetry instruments.
 # MIT licensed; optional, enabled by the `metrics` feature.
 metrics = "0.25"
+# MS4 (M13): Prometheus scrape exporter, paired with SDK 0.33.1 and
+# pinned exactly like the rest of the OTel family. Apache-2.0 licensed;
+# optional, enabled by the `prometheus` feature.
+opentelemetry-prometheus = { version = "=0.33.1" }
+# MS4 (M11): auth/TLS for exporters - a custom reqwest HTTP client (custom
+# CA, mTLS identity, dev-only skip-verify) plus a per-request rotating-token
+# wrapper implementing the SDK HttpClient trait. reqwest 0.13 (MIT OR
+# Apache-2.0, MSRV 1.85) with rustls + platform roots; opentelemetry-http
+# 0.33.1 (Apache-2.0) for the HttpClient trait; async-trait 0.1 (MIT OR
+# Apache-2.0) to implement it. All optional, enabled by the otlp-http /
+# otlp-json features in crates/iris/Cargo.toml.
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
+opentelemetry-http = { version = "=0.33.1", default-features = false, features = ["reqwest-blocking"] }
+async-trait = "0.1"
+# MS4 (M13): the Prometheus client library itself — the scrape handler
+# renders from its `Registry` with its `TextEncoder`, and the listener
+# serves that output. Apache-2.0 licensed; optional, enabled by the
+# `prometheus` feature alongside `opentelemetry-prometheus`.
+prometheus = "0.14"
+# MS4 (M12): the official stdout exporters behind `ExporterKind::Console`.
+# 0.33.2 matches the pinned SDK 0.33.1 (its own deps pin 0.33.1);
+# Apache-2.0 licensed, MSRV 1.75. The `trace`/`logs` features are
+# enabled per signal in `crates/iris/Cargo.toml`; `metrics` follows
+# with the M13 patch that attaches the periodic reader.
+opentelemetry-stdout = { version = "=0.33.2", default-features = false }
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
