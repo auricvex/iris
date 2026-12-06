@@ -72,6 +72,13 @@ prometheus = "0.14"
 # enabled per signal in `crates/iris/Cargo.toml`; `metrics` follows
 # with the M13 patch that attaches the periodic reader.
 opentelemetry-stdout = { version = "=0.33.2", default-features = false }
+# MS5 (M19): semantic-convention constants for the semconv middleware
+# (HTTP server spans + duration histogram). Constants only, no runtime
+# code; pinned exactly like the rest of the OTel family. Apache-2.0.
+opentelemetry-semantic-conventions = { version = "=0.33.1" }
+# MS5 (M19): Criterion benchmarks. 0.7.0 is the latest version whose MSRV
+# (1.80) fits iris 1.85 floor; 0.8.x requires 1.86. Dev-only.
+criterion = { version = "=0.7.0" }
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }

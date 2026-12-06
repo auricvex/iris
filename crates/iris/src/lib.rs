@@ -84,14 +84,16 @@
 //! required. `otlp-grpc` and `otlp-json` are opt-in transports; `tokio`
 //! adds [`Guard::shutdown_async`]; `prometheus` adds the Prometheus
 //! scrape endpoint (a mountable handler plus a standalone `:9464`
-//! listener). `--no-default-features` still builds.
+//! listener). `test` adds the `TestTelemetry` harness for asserting on emitted
+//! spans, logs, and metrics in downstream tests. `--no-default-features`
+//! still builds.
 //!
 //! # Layout
 //!
 //! `lib.rs` is a facade: docs plus re-exports. The real code lives in one
 //! module per concern (`config`, `env`, `transport`, `tracing`, `metrics`,
 //! `logs`, `span`, `filter`, `redaction`, `guard`, `init`, `propagate`,
-//! `console`, `file_appender`, `prometheus`),
+//! `console`, `file_appender`, `prometheus`, `semconv`, `test`),
 //! and a crate is only split out when a trigger fires (see `AGENTS.md` §9).
 
 pub mod config;
@@ -114,8 +116,11 @@ pub mod metrics;
 #[cfg(all(feature = "metrics", feature = "prometheus"))]
 pub mod prometheus;
 pub mod redaction;
+pub mod semconv;
 #[cfg(feature = "traces")]
 pub mod span;
+#[cfg(feature = "test")]
+pub mod test;
 #[cfg(feature = "traces")]
 pub(crate) mod tracing;
 #[cfg(all(
@@ -155,5 +160,10 @@ pub use opentelemetry_sdk::trace::{SamplingDecision, SamplingResult, ShouldSampl
 #[cfg(all(feature = "metrics", feature = "prometheus"))]
 pub use prometheus::{Listener, ScrapeResponse, Scraper};
 pub use redaction::Redactor;
+#[cfg(feature = "metrics")]
+pub use semconv::record_http_server_exchange;
+pub use semconv::{HttpServerExchange, http_server_span};
 #[cfg(feature = "traces")]
 pub use span::{InstrumentedResult, SpanExt, TimingContext, record_error};
+#[cfg(feature = "test")]
+pub use test::TestTelemetry;

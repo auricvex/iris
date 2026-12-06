@@ -1,0 +1,39 @@
+# Conformance stack for iris (see README.md in this directory).
+# Pinned versions only — never :latest. The Collector receives OTLP on
+# 4317 (gRPC) / 4318 (HTTP) and fans out to Jaeger (traces), Prometheus
+# (metrics, via the Collector prometheus exporter on 8889), and Loki
+# (logs, via OTLP ingest on 3100).
+services:
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "8889:8889"
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "16686:16686"
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+  loki:
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/loki-config.yaml"]
+    volumes:
+      - ./loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "3100:3100"
+
+volumes:
+  loki-data:

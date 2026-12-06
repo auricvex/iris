@@ -33,6 +33,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repo topics: rust, observability, opentelemetry, tracing, metrics,
   logging.
 
+### MS5 hardening & testing (issues #10, #16, #19)
+
+- `TestTelemetry` test harness (`test` feature): in-memory capture of
+  spans, logs, and metrics for downstream tests, with `init_test()`,
+  scoped `subscriber()`, `spans()`/`logs()`/`metrics()` accessors,
+  assertion finders, and sequential deterministic IDs via
+  `TestTelemetryBuilder::deterministic_ids`. Assert before shutdown:
+  the SDK in-memory exporters wipe spans and logs on shutdown.
+- Semconv HTTP server helpers (`HttpServerExchange`, `http_server_span`,
+  `record_http_server_exchange`): finished exchanges recorded as a span
+  plus one `http.server.request.duration` histogram, using the stable
+  semconv constants; labels carry the route pattern, never the URL.
+- Criterion benchmarks (`benches/hot_paths.rs`, criterion 0.7.0 — 0.8.x
+  needs Rust 1.86 and breaks the 1.85 MSRV): span creation, metric
+  recording, log emission, unsampled-span cost.
+- Conformance CI job (pull requests + manual dispatch) with a pinned
+  docker-compose stack (Collector 0.166.0, Jaeger 2.23.0, Prometheus
+  v3.16.0, Loki 3.7.11) asserting traces, metrics, and logs arrive end
+  to end; the same stack ships as a user example in `conformance/`.
+- Shutdown hardening: `shutdown()` flushes first, so a failing final
+  export is reported (the SDK shutdown swallows the final export's
+  result); first-error wins; shutdown stays idempotent and bounded per
+  signal by the configured exporter timeout (signal exporter > global
+  exporter > 5 s SDK default). `Drop` still flushes best-effort and
+  never panics. Deadlock regression tests pin the opentelemetry-rust
+  PR #3356 pattern (never merged upstream; issue #2802 still open) as
+  not reproducing in iris. Note: a dead gRPC endpoint makes a *sync*
+  shutdown slow (bounded by the flush timeout) because tonic needs a
+  live Tokio runtime to drive its connect task — use `shutdown_async`
+  from async code.
+- Drop counts stay log-only: SDK 0.33 keeps them in private counters
+  with no getter; totals surface only as the SDK's shutdown log events
+  (`BatchSpanProcessor.SpansDropped`, `BatchLogProcessor.LogsDropped`),
+  which the shutdown tests now assert fire with counts after drops.
+- `init.rs` split into `init/` submodules and `config/signals.rs` split
+  into `config/signals/` (both were at the 350 code-line limit).
+
 ### MS3 signals complete (issues #15, #18, #14)
 
 - Metrics instruments: counters, gauges, histograms, up-down counters

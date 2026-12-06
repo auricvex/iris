@@ -5,63 +5,40 @@
 
 #![cfg(feature = "traces")]
 
-use std::future::Future;
-use std::sync::{Arc, Mutex};
-
 use iris::opentelemetry::trace::{Status, TracerProvider as _};
 use iris::opentelemetry::{KeyValue, Value};
 use iris::span::record_error;
 use iris::{InstrumentedResult, SpanExt, try_record, try_record_return};
-use opentelemetry_sdk::error::OTelSdkResult;
+use opentelemetry_sdk::error::OTelSdkError;
 use opentelemetry_sdk::trace::{
-    SdkTracerProvider, SimpleSpanProcessor, SpanData, SpanExporter, SpanLimits,
+    InMemorySpanExporter, SdkTracerProvider, SimpleSpanProcessor, SpanData, SpanLimits,
 };
 use tracing_subscriber::Registry;
 use tracing_subscriber::layer::SubscriberExt;
 
-/// In-memory exporter that collects finished spans for assertions.
+/// Runs `run` inside spans backed by a provider that exports to the
+/// SDK's in-memory exporter, and returns the exported spans.
 ///
-/// `opentelemetry_sdk`'s own `InMemorySpanExporter` is not available here:
-/// it is behind the SDK's `testing` feature, which iris does not enable
-/// (and this file may not change `Cargo.toml`), so the test defines the
-/// small exporter it needs instead.
-#[derive(Debug, Default)]
-struct CollectingExporter {
-    spans: Arc<Mutex<Vec<SpanData>>>,
-}
-
-impl SpanExporter for CollectingExporter {
-    fn export(&self, batch: Vec<SpanData>) -> impl Future<Output = OTelSdkResult> + Send {
-        let spans = Arc::clone(&self.spans);
-        async move {
-            match spans.lock() {
-                Ok(mut guard) => guard.extend(batch),
-                Err(poisoned) => poisoned.into_inner().extend(batch),
-            }
-            Ok(())
-        }
-    }
-}
-
-/// Runs `run` inside spans backed by a provider that exports to a
-/// collecting exporter, and returns the exported spans.
-fn exported_spans<F: FnOnce()>(limits: SpanLimits, run: F) -> Vec<SpanData> {
-    let exporter = CollectingExporter::default();
-    let collected = Arc::clone(&exporter.spans);
+/// The SDK `testing` feature is enabled in iris's dev-dependencies,
+/// so `InMemorySpanExporter` is available to integration tests; there
+/// is no need for a hand-rolled collecting exporter here. The exporter
+/// read is fallible (its lock can be poisoned), so the error is
+/// returned for the calling test to assert on.
+fn exported_spans<F: FnOnce()>(limits: SpanLimits, run: F) -> Result<Vec<SpanData>, OTelSdkError> {
+    let exporter = InMemorySpanExporter::default();
     let provider = SdkTracerProvider::builder()
-        .with_span_processor(SimpleSpanProcessor::new(exporter))
+        .with_span_processor(SimpleSpanProcessor::new(exporter.clone()))
         .with_span_limits(limits)
         .build();
     let tracer = provider.tracer("iris-error-recording-test");
     let subscriber = Registry::default().with(tracing_opentelemetry::layer().with_tracer(tracer));
     tracing::subscriber::with_default(subscriber, run);
     // The simple processor exports synchronously on span end, so every
-    // span is already collected; shut down for cleanliness.
+    // span is already collected. Read the capture BEFORE shutting down:
+    // the in-memory exporter wipes it on provider shutdown.
+    let spans = exporter.get_finished_spans()?;
     let _ = provider.shutdown();
-    match collected.lock() {
-        Ok(spans) => spans.clone(),
-        Err(poisoned) => poisoned.into_inner().clone(),
-    }
+    Ok(spans)
 }
 
 /// Finds the value of an attribute by key.
@@ -102,7 +79,8 @@ fn record_error_sets_status_event_and_error_type() {
             let error = std::io::Error::new(std::io::ErrorKind::NotFound, "boom");
             span.record_error(&error);
         });
-    });
+    })
+    .expect("exporter reads spans");
     assert_eq!(spans.len(), 1);
     let span = spans.first().expect("one exported span");
     assert_eq!(span.status, Status::error("boom"));
@@ -123,7 +101,8 @@ fn free_record_error_records_to_current_span() {
         span.in_scope(|| {
             record_error(&std::io::Error::other("free"));
         });
-    });
+    })
+    .expect("exporter reads spans");
     assert_eq!(spans.len(), 1);
     let event = single_exception_event(spans.first().expect("one exported span"))
         .expect("one exception event");
@@ -142,7 +121,8 @@ fn record_exception_includes_stacktrace_when_supplied() {
         without.in_scope(|| {
             without.record_exception("MyError", "bad thing", None);
         });
-    });
+    })
+    .expect("exporter reads spans");
     assert_eq!(spans.len(), 2);
     let with = spans
         .iter()
@@ -182,7 +162,8 @@ fn instrumented_result_and_macros_delegate_to_record_error() {
 
             assert!(fallible_with_early_return().is_err());
         });
-    });
+    })
+    .expect("exporter reads spans");
     assert_eq!(spans.len(), 1);
     let span = spans.first().expect("one exported span");
     assert_eq!(span.events.len(), 3, "one exception event per recorded error");
@@ -207,7 +188,8 @@ fn span_event_limit_defaults_to_128() {
                 record_error(&std::io::Error::other("boom"));
             }
         });
-    });
+    })
+    .expect("exporter reads spans");
     assert_eq!(spans.len(), 1);
     let span = spans.first().expect("one exported span");
     assert_eq!(span.events.len(), 128);
@@ -225,7 +207,8 @@ fn configured_span_event_limit_is_enforced() {
                 record_error(&std::io::Error::other("boom"));
             }
         });
-    });
+    })
+    .expect("exporter reads spans");
     assert_eq!(spans.len(), 1);
     let span = spans.first().expect("one exported span");
     assert_eq!(span.events.len(), 3);

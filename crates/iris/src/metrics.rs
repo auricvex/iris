@@ -255,8 +255,9 @@ impl Metrics {
         }
     }
 
-    /// Build a handle from an already-built provider (tests only).
-    #[cfg(test)]
+    /// Build a handle from an already-built provider (tests and the
+    /// `test`-feature `TestTelemetry` harness only).
+    #[cfg(any(test, feature = "test"))]
     pub(crate) fn from_provider(provider: SdkMeterProvider) -> Self {
         let meter = provider.meter("iris");
         Self {

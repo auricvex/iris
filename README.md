@@ -214,6 +214,40 @@ second span event); log the error at the call site if it belongs in
 logs. The SDK enforces the span-event limit (128 by default,
 `OTEL_SPAN_EVENT_COUNT_LIMIT` / `span_event_count_limit` to change it).
 
+### Testing your code
+
+Enable the `test` feature and use `TestTelemetry` to assert on emitted
+spans, logs, and metrics with no network endpoint:
+
+```rust
+use iris::TestTelemetry;
+
+let mut telemetry = TestTelemetry::init_test()?;
+tracing::info_span!("work").in_scope(|| {
+    tracing::info!("hello");
+});
+assert_eq!(telemetry.spans()?.len(), 1);
+telemetry.shutdown()?;
+```
+
+Assert *before* shutting down: shutdown wipes the captured spans and logs
+(the SDK in-memory exporters reset on shutdown); metrics survive it. For
+per-test isolation without a global install, build with
+`TestTelemetry::new()` and run code under `telemetry.subscriber()` with
+`tracing::subscriber::with_default`.
+
+### Semantic conventions
+
+`iris::semconv` records a finished HTTP server exchange as a span plus one
+`http.server.request.duration` histogram measurement, using the stable
+semantic-convention constants (`http.request.method`, `http.route`,
+`http.response.status_code`, …). Labels carry the route pattern, never the
+concrete URL, user IDs, or request bodies. The span name is the fixed
+`"HTTP request"` (`tracing` bakes span names into static metadata, so a
+dynamic `{method} {route}` name does not compile); method and route are
+attributes, which is where backends group anyway. Framework middleware
+(axum/tower) arrives in v1.1 (S5).
+
 ### Known gaps
 
 Four spec variables are parsed and validated but cannot be wired,
@@ -248,6 +282,12 @@ span/log counts — surfacing them is S6 diagnostics work in v1.1.
   published release (needs a published baseline).
 - `just publish` — dry-run a crates.io publish; it never publishes for real.
 - `just fmt` / `just clippy-fix` — auto-fix formatting and clippy findings.
+- `cargo bench --bench hot_paths` — Criterion benchmarks for the hot
+  paths (span creation, metric recording, log emission). Baseline
+  numbers are in the MS5 notes; no perf budget is enforced in CI yet.
+- `./conformance/smoke-test.sh` — starts the pinned Collector +
+  Jaeger + Prometheus + Loki stack in `conformance/` and asserts
+  spans, metrics, and logs arrive end to end.
 - Files stay at or under 350 code lines. No `unwrap()`, `expect()`,
   `panic!`, or `println!` in production code. Public items must be
   documented, and doc examples must run (never `ignore`). See `AGENTS.md`
@@ -259,7 +299,9 @@ span/log counts — surfacing them is S6 diagnostics work in v1.1.
 
 One workflow per stage in `.github/workflows/`: Check (format, clippy,
 check, licenses, plus an MSRV job on Rust 1.85), Test, Docs, Audit, and
-Release. Dependabot updates cargo and GitHub Actions dependencies weekly.
+Release. Conformance runs the pinned Collector stack on pull requests
+and on manual dispatch. Dependabot updates cargo and GitHub Actions
+dependencies weekly.
 
 ## Publishing
 
