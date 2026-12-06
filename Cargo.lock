@@ -845,37 +845,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 
 [[package]]
-name = "iris"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "criterion",
- "data-encoding",
- "log",
- "metrics",
- "opentelemetry",
- "opentelemetry-appender-tracing",
- "opentelemetry-aws",
- "opentelemetry-http",
- "opentelemetry-otlp",
- "opentelemetry-prometheus",
- "opentelemetry-resource-detectors",
- "opentelemetry-semantic-conventions",
- "opentelemetry-stdout",
- "opentelemetry-zipkin",
- "opentelemetry_sdk",
- "prometheus",
- "reqwest",
- "thiserror 2.0.21",
- "tokio",
- "tonic",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
- "uuid",
-]
-
-[[package]]
 name = "itertools"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1981,6 +1950,37 @@ checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "spectro"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "criterion",
+ "data-encoding",
+ "log",
+ "metrics",
+ "opentelemetry",
+ "opentelemetry-appender-tracing",
+ "opentelemetry-aws",
+ "opentelemetry-http",
+ "opentelemetry-otlp",
+ "opentelemetry-prometheus",
+ "opentelemetry-resource-detectors",
+ "opentelemetry-semantic-conventions",
+ "opentelemetry-stdout",
+ "opentelemetry-zipkin",
+ "opentelemetry_sdk",
+ "prometheus",
+ "reqwest",
+ "thiserror 2.0.21",
+ "tokio",
+ "tonic",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

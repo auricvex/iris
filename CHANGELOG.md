@@ -9,13 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0] - 2026-12-06
 
-First public release. iris is the successor to otel-rs: one call sets up
+First public release. Note: the crate was named `iris` during development and renamed to `spectro` before its first publish, because crates.io reserves the `iris` name. spectro is the successor to otel-rs: one call sets up
 traces, metrics, and logs for a Rust application, wrapping the official
 OpenTelemetry Rust SDK (0.33.x, pinned exactly) instead of re-implementing
 it. It needs no async runtime on the default path, sends nothing until you
 configure an endpoint, and shuts down without losing the final batch.
 
-See `docs/migration-from-otel-rs.md` for the full otel-rs → iris migration
+See `docs/migration-from-otel-rs.md` for the full otel-rs → spectro migration
 guide, including every rename and behaviour change.
 
 ### Added
@@ -38,6 +38,12 @@ guide, including every rename and behaviour change.
   names the variable — never a panic, never a silent fallback.
   `RUST_LOG` filters logs and console output only; it never affects
   sampling.
+- `allow_crate` / `allow_crates` filter console and file output as
+  documented: only the named crates' logs are written, at the configured
+  level. `spectro` and `opentelemetry_sdk` stay visible by default, so
+  the startup line and the SDK's shutdown drop events are never
+  silenced; `RUST_LOG` takes full precedence when set. Sampling still
+  decides which spans export — the filter never gates traces.
 - Sampling: `AlwaysOn`, `AlwaysOff`, `TraceIdRatio`, and the full
   five-branch `ParentBased` sampler with every branch configurable, plus
   a hook for a custom sampler. Jaeger remote sampling is rejected with a
@@ -117,7 +123,7 @@ guide, including every rename and behaviour change.
   failing final export is reported instead of swallowed; the first error
   wins, shutdown stays idempotent, and it is bounded by the exporter
   timeout. Regression tests pin the deadlock pattern from
-  opentelemetry-rust as not reproducing in iris.
+  opentelemetry-rust as not reproducing in spectro.
 - Runnable doc examples (never ignored), unit tests, and integration
   tests through the public API, including an end-to-end init test
   against a fake OTLP/HTTP collector.
@@ -163,5 +169,5 @@ Behaviour changes relative to otel-rs that existing users will notice:
   OTLP/JSON-lines export (v1.1); no framework middleware yet (axum/tower,
   v1.1); no native Jaeger/Zipkin exporters (both accept OTLP).
 
-[Unreleased]: https://github.com/auricvex/iris/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/auricvex/iris/releases/tag/v0.1.0
+[Unreleased]: https://github.com/auricvex/spectro/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/auricvex/spectro/releases/tag/v0.1.0

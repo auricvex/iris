@@ -54,10 +54,10 @@ jobs:
       - name: Run clippy
         run: cargo clippy --workspace --all-targets --all-features --locked
       - name: Package
-        run: cargo package -p iris --locked
+        run: cargo package -p spectro --locked
       - name: Publish to crates.io
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run == false }}
-        run: cargo publish -p iris --token ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish -p spectro --token ${{ secrets.CARGO_REGISTRY_TOKEN }}
       - name: Create GitHub Release
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run == false }}
         uses: softprops/action-gh-release@v3

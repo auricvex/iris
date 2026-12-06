@@ -1,4 +1,4 @@
-# Collector config for the iris conformance stack. Receives OTLP and fans
+# Collector config for the spectro conformance stack. Receives OTLP and fans
 # out: traces to Jaeger over OTLP/gRPC, metrics to the prometheus exporter
 # (scraped by Prometheus on :8889), logs to Loki over OTLP/HTTP.
 receivers:

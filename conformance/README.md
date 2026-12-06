@@ -1,6 +1,6 @@
 # Conformance
 
-A pinned docker-compose stack that proves iris works against real
+A pinned docker-compose stack that proves spectro works against real
 backends, plus the smoke test that asserts it. This is the same stack
 the `conformance` CI workflow runs on every pull request.
 
@@ -27,14 +27,14 @@ single-process on the filesystem (`loki-config.yaml`).
 ```
 
 The script starts the stack, builds and runs the `conformance` example
-(`crates/iris/examples/conformance.rs`) against it, and asserts:
+(`crates/spectro/examples/conformance.rs`) against it, and asserts:
 
 1. a trace with a known trace ID appears in Jaeger, with a server span
    carrying `http.route=/conformance` — the `traceparent` the test
    injected produced a child server span;
 2. the example's startup trace appears in Jaeger (looked up by the
    trace ID the example prints) with `http.route=/startup`;
-3. the `iris_conformance_requests_total` counter for this run is
+3. the `spectro_conformance_requests_total` counter for this run is
    queryable in Prometheus with value 1;
 4. the log marker for this run is queryable in Loki.
 
@@ -47,7 +47,7 @@ be free.
 
 ```bash
 docker compose -f conformance/docker-compose.yml up -d
-OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 cargo run -p iris --example conformance
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 cargo run -p spectro --example conformance
 docker compose -f conformance/docker-compose.yml down -v
 ```
 

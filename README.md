@@ -1,13 +1,13 @@
-# iris
+# spectro
 
-[![Check](https://github.com/auricvex/iris/actions/workflows/check.yml/badge.svg)](https://github.com/auricvex/iris/actions/workflows/check.yml)
-[![Crates.io](https://img.shields.io/crates/v/iris.svg)](https://crates.io/crates/iris)
-[![Docs.rs](https://docs.rs/iris/badge.svg)](https://docs.rs/iris)
+[![Check](https://github.com/auricvex/spectro/actions/workflows/check.yml/badge.svg)](https://github.com/auricvex/spectro/actions/workflows/check.yml)
+[![Crates.io](https://img.shields.io/crates/v/spectro.svg)](https://crates.io/crates/spectro)
+[![Docs.rs](https://docs.rs/spectro/badge.svg)](https://docs.rs/spectro)
 
 Modern, modular observability helpers for Rust — traces, metrics, and
 logs via OTLP, behind one-call initialization.
 
-iris wraps the official OpenTelemetry Rust SDK (0.33.1, pinned exactly)
+spectro wraps the official OpenTelemetry Rust SDK (0.33.1, pinned exactly)
 instead of re-implementing it. One call sets up all three signals with
 sane defaults a beginner cannot get wrong, and knobs an operator can
 reach: per-signal enable/disable, OTLP/HTTP by default with gRPC and
@@ -18,42 +18,42 @@ final batch or deadlocks.
 
 - **Version:** 0.1.0 (first release; pre-1.0, matching upstream)
 - **MSRV:** Rust 1.85+
-- **Crate:** [crates.io/crates/iris](https://crates.io/crates/iris)
-- **Docs:** [docs.rs/iris](https://docs.rs/iris)
+- **Crate:** [crates.io/crates/spectro](https://crates.io/crates/spectro)
+- **Docs:** [docs.rs/spectro](https://docs.rs/spectro)
 - **License:** MIT or Apache-2.0
 
 ## Install
 
 ```bash
-cargo add iris
+cargo add spectro
 ```
 
 or in `Cargo.toml`:
 
 ```toml
 [dependencies]
-iris = "0.1"
+spectro = "0.1"
 ```
 
 ## Quickstart
 
 ```rust
-use iris::Config;
+use spectro::Config;
 
-fn main() -> Result<(), iris::Error> {
+fn main() -> Result<(), spectro::Error> {
     let mut guard = Config::builder()
         .service_name("my-service")
         .service_version("1.0.0")
         .environment("production")
         .exporter(
-            iris::Exporter::builder()
+            spectro::Exporter::builder()
                 .endpoint("https://otel.example.com:4318")
                 .bearer_token("...")
                 .build(),
         )
         .tracing(
-            iris::TracingConfig::builder()
-                .sampling(iris::Sampling::trace_id_ratio(0.1))
+            spectro::TracingConfig::builder()
+                .sampling(spectro::Sampling::trace_id_ratio(0.1))
                 .build(),
         )
         .allow_crate("my_service")
@@ -72,7 +72,7 @@ fn main() -> Result<(), iris::Error> {
 
 `init()` is synchronous: the default path needs no async runtime. With
 no endpoint configured, init still succeeds with console-only output and
-logs one clear line saying telemetry is not being exported — iris never
+logs one clear line saying telemetry is not being exported — spectro never
 sends anything to the spec's `localhost:4318` default silently. A second
 `init()` returns `Err(Error::SubscriberAlreadySet)` instead of panicking.
 `guard.shutdown()` flushes all three providers (traces, logs, **and**
@@ -82,7 +82,7 @@ same without shutting down. See the crate docs
 
 ## Migrating from otel-rs
 
-iris is the successor to otel-rs. If you are coming from otel-rs,
+spectro is the successor to otel-rs. If you are coming from otel-rs,
 read [docs/migration-from-otel-rs.md](docs/migration-from-otel-rs.md):
 it covers every rename (`OtelConfig` → `Config`, `OtelError` →
 `Error`, `OtlpProtocol` → `Protocol`, …), the sync `init()` /
@@ -91,7 +91,7 @@ endpoint means console-only (otel-rs silently exported to
 `localhost:4317`), the default protocol is now HTTP/protobuf on port
 `4318`, `flush()` now covers metrics too and returns `Result`, and
 `record_error` is span-only. otel-rs will be archived (not yanked)
-once iris 0.1.0 ships, so existing builds keep working.
+once spectro 0.1.0 ships, so existing builds keep working.
 
 ## Features
 
@@ -114,11 +114,18 @@ once iris 0.1.0 ships, so existing builds keep working.
 Precedence is builder > environment variables > defaults. A config
 file loader arrives in v1.1 (S1) as `ConfigBuilder::from_file`,
 slotting between env vars and defaults. A bad value in a variable
-iris reads fails `build()`/`init()` with a typed error naming the
+spectro reads fails `build()`/`init()` with a typed error naming the
 variable — never a panic, never silently sampling everything.
 
 `RUST_LOG` filters logs and console output only; the sampler filters
 traces. The two never empty each other.
+
+`allow_crate` / `allow_crates` filter console and file output: only the
+named crates' logs are written, at the configured level. `spectro` and
+`opentelemetry_sdk` are always allowed, so the startup line and the SDK's
+shutdown drop events stay visible; `RUST_LOG` takes full precedence over
+the built filter when set. Sampling — not this filter — decides which
+spans export.
 
 ### Environment variables
 
@@ -152,7 +159,7 @@ over it.
 Default is `parentbased_always_on`. A custom sampler can be plugged in
 with `TracingConfigBuilder::custom_sampler(Box<dyn ShouldSample>)` — it
 takes precedence over any `Sampling` strategy. `ShouldSample`,
-`SamplingResult`, and `SamplingDecision` are re-exported from the iris
+`SamplingResult`, and `SamplingDecision` are re-exported from the spectro
 root so no direct SDK dependency is needed. Rule-based sampling arrives
 in v1.1 (S4).
 
@@ -219,9 +226,9 @@ Enable the `test` feature and use `TestTelemetry` to assert on emitted
 spans, logs, and metrics with no network endpoint:
 
 ```rust
-use iris::TestTelemetry;
+use spectro::TestTelemetry;
 
-fn main() -> Result<(), iris::Error> {
+fn main() -> Result<(), spectro::Error> {
     let mut telemetry = TestTelemetry::init_test()?;
     tracing::info_span!("work").in_scope(|| {
         tracing::info!("hello");
@@ -240,7 +247,7 @@ per-test isolation without a global install, build with
 
 ### Semantic conventions
 
-`iris::semconv` records a finished HTTP server exchange as a span plus one
+`spectro::semconv` records a finished HTTP server exchange as a span plus one
 `http.server.request.duration` histogram measurement, using the stable
 semantic-convention constants (`http.request.method`, `http.route`,
 `http.response.status_code`, …). Labels carry the route pattern, never the
@@ -260,7 +267,7 @@ to apply them — split into two groups, because they fail differently:
   has no effect): `OTEL_BSP_EXPORT_TIMEOUT` and
   `OTEL_BSP_MAX_CONCURRENT_EXPORTS`. The SDK gates their setters
   behind the experimental async-runtime batch processor, and the
-  thread-based processor iris uses ignores both fields.
+  thread-based processor spectro uses ignores both fields.
 - **Not read at all** (setting them, to any value, has no effect and
   produces no error): `OTEL_BLRP_EXPORT_TIMEOUT` (the log batch
   timeout setter is cfg-gated behind an experimental async-log-processor
@@ -285,13 +292,13 @@ full queue drops the record and never backpressures the request path.
 ### Redaction
 
 v1.0 ships the `Redactor` trait so redaction hooks can be written
-against iris today; built-in patterns (auth headers, tokens, email,
+against spectro today; built-in patterns (auth headers, tokens, email,
 card-like numbers, JWT, AWS keys) arrive in v1.1 (S3). Never log
 `Authorization`, `Cookie`, or `x-api-key` values.
 
 ## Development
 
-This section is for contributors to iris itself. Users only need Rust
+This section is for contributors to spectro itself. Users only need Rust
 1.85+ and the Install section above.
 
 ### Requirements
@@ -306,13 +313,13 @@ This section is for contributors to iris itself. Users only need Rust
 ### Getting started
 
 ```bash
-git clone https://github.com/auricvex/iris.git
-cd iris
+git clone https://github.com/auricvex/spectro.git
+cd spectro
 
 just setup        # toolchains, clippy
 just ci           # full verification gate: fmt-check, clippy, test, doc
 just build        # build the whole workspace
-cargo run -p iris --example basic
+cargo run -p spectro --example basic
 ```
 
 ### Layout
@@ -320,33 +327,33 @@ cargo run -p iris --example basic
 | Path | Role |
 |---|---|
 | `Cargo.toml` | Workspace root: shared version, edition, MSRV, license, dependencies, lints. No `[package]`. |
-| `crates/iris` | The library: the only publishable crate to start. |
-| `crates/iris/src/lib.rs` | Facade only: crate docs + re-exports. |
-| `crates/iris/src/config/` | `Config`, `ConfigBuilder`, `Exporter`, `Sampling`, and friends. |
-| `crates/iris/src/env/` | `OTEL_*` parsing and validation. |
-| `crates/iris/src/error.rs` | Typed `Error` enum (thiserror). |
-| `crates/iris/src/guard.rs` | `Guard`: flush, sync shutdown, async shutdown, drop. |
-| `crates/iris/src/init.rs` + `init/` | `init_with_config` and `ConfigBuilder::init`; provider/layer/resource setup. |
-| `crates/iris/src/transport/` | OTLP exporter construction (HTTP, gRPC, JSON). |
-| `crates/iris/src/tracing.rs` | Tracer provider and sampling. |
-| `crates/iris/src/metrics.rs` + `metrics/` | `Metrics` handle, instruments, `metrics`-crate recorder bridge, meter-provider construction. |
-| `crates/iris/src/console.rs` | Console exporters (stdout) for traces, logs, metrics. |
-| `crates/iris/src/file_appender.rs` | Rolling file log appender (daily rotation, keep-N). |
-| `crates/iris/src/prometheus.rs` + `prometheus/` | Prometheus scrape rendering, handler, standalone listener. |
-| `crates/iris/src/logs.rs` | Logger provider. |
-| `crates/iris/src/span.rs` | `SpanExt`, `InstrumentedResult`, `TimingContext`. |
-| `crates/iris/src/filter.rs` | `EnvFilter` building, `FilterBuilder`. |
-| `crates/iris/src/propagate.rs` | Global propagator setup (TraceContext + Baggage, legacy opt-ins). |
-| `crates/iris/src/redaction.rs` | `Redactor` trait (built-ins arrive in v1.1). |
-| `crates/iris/src/semconv.rs` | HTTP server semconv: span + duration histogram. |
-| `crates/iris/src/test.rs` | `TestTelemetry` harness (`test` feature). |
-| `crates/iris/src/macros.rs` | `try_record!` / `try_record_return!`. |
-| `crates/iris/tests/` | Integration tests, through the public API. |
-| `crates/iris/examples/` | Runnable usage examples. |
+| `crates/spectro` | The library: the only publishable crate to start. |
+| `crates/spectro/src/lib.rs` | Facade only: crate docs + re-exports. |
+| `crates/spectro/src/config/` | `Config`, `ConfigBuilder`, `Exporter`, `Sampling`, and friends. |
+| `crates/spectro/src/env/` | `OTEL_*` parsing and validation. |
+| `crates/spectro/src/error.rs` | Typed `Error` enum (thiserror). |
+| `crates/spectro/src/guard.rs` | `Guard`: flush, sync shutdown, async shutdown, drop. |
+| `crates/spectro/src/init.rs` + `init/` | `init_with_config` and `ConfigBuilder::init`; provider/layer/resource setup. |
+| `crates/spectro/src/transport/` | OTLP exporter construction (HTTP, gRPC, JSON). |
+| `crates/spectro/src/tracing.rs` | Tracer provider and sampling. |
+| `crates/spectro/src/metrics.rs` + `metrics/` | `Metrics` handle, instruments, `metrics`-crate recorder bridge, meter-provider construction. |
+| `crates/spectro/src/console.rs` | Console exporters (stdout) for traces, logs, metrics. |
+| `crates/spectro/src/file_appender.rs` | Rolling file log appender (daily rotation, keep-N). |
+| `crates/spectro/src/prometheus.rs` + `prometheus/` | Prometheus scrape rendering, handler, standalone listener. |
+| `crates/spectro/src/logs.rs` | Logger provider. |
+| `crates/spectro/src/span.rs` | `SpanExt`, `InstrumentedResult`, `TimingContext`. |
+| `crates/spectro/src/filter.rs` | `EnvFilter` building, `FilterBuilder`. |
+| `crates/spectro/src/propagate.rs` | Global propagator setup (TraceContext + Baggage, legacy opt-ins). |
+| `crates/spectro/src/redaction.rs` | `Redactor` trait (built-ins arrive in v1.1). |
+| `crates/spectro/src/semconv.rs` | HTTP server semconv: span + duration histogram. |
+| `crates/spectro/src/test.rs` | `TestTelemetry` harness (`test` feature). |
+| `crates/spectro/src/macros.rs` | `try_record!` / `try_record_return!`. |
+| `crates/spectro/tests/` | Integration tests, through the public API. |
+| `crates/spectro/examples/` | Runnable usage examples. |
 
 Dependencies are declared once in the root `Cargo.toml`
 `[workspace.dependencies]` and inherited by member crates. Feature
-flags live in `crates/iris/Cargo.toml` (`[features]`).
+flags live in `crates/spectro/Cargo.toml` (`[features]`).
 
 ### Commands
 

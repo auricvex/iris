@@ -29,7 +29,7 @@ made public.
 
 ## Scope
 
-This policy covers the `iris` repository itself. Vulnerabilities in
+This policy covers the `spectro` repository itself. Vulnerabilities in
 upstream dependencies (e.g. `thiserror`, the OpenTelemetry SDK) should
 be reported to their respective maintainers — but if you are unsure
 where a problem lives, report it here and we will route it.

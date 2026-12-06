@@ -1,21 +1,21 @@
-# Migrating from otel-rs to iris
+# Migrating from otel-rs to spectro
 
-iris 0.1.0 is the successor to otel-rs 0.1.x. Same idea — one call sets
+spectro 0.1.0 is the successor to otel-rs 0.1.x. Same idea — one call sets
 up traces, metrics, and logs over OTLP — with the rough edges fixed:
 the default no longer sends anything anywhere, `init()` no longer
 needs a Tokio runtime, the batch settings otel-rs silently ignored are now honoured,
 and bad environment variables fail loudly instead of being
 silently ignored.
 
-otel-rs will be archived (not yanked) once iris 0.1.0 ships, so existing builds keep working. New
-work should use iris. This guide covers everything you must change,
+otel-rs will be archived (not yanked) once spectro 0.1.0 ships, so existing builds keep working. New
+work should use spectro. This guide covers everything you must change,
 and everything that changed under you.
 
 ## At a glance
 
-| | otel-rs 0.1.x | iris 0.1.0 |
+| | otel-rs 0.1.x | spectro 0.1.0 |
 |---|---|---|
-| Crate | `otel-rs = "0.1"` | `iris = "0.1"` |
+| Crate | `otel-rs = "0.1"` | `spectro = "0.1"` |
 | OTel SDK underneath | 0.32 | 0.33.1, pinned exactly |
 | MSRV | Rust 1.93 | Rust 1.85 |
 | Default transport | gRPC (`grpc` feature, on by default) | OTLP/HTTP+protobuf (`otlp-http`, on by default) |
@@ -35,12 +35,12 @@ otel-rs = "0.1"
 
 # After
 [dependencies]
-iris = "0.1"
+spectro = "0.1"
 ```
 
 Feature flags are renamed, and the defaults are flipped:
 
-| otel-rs feature | iris equivalent |
+| otel-rs feature | spectro equivalent |
 |---|---|
 | `grpc` (default on) | `otlp-grpc` (opt-in; pulls Tokio) |
 | `http` (opt-in) | `otlp-http` (default on) |
@@ -53,10 +53,10 @@ Feature flags are renamed, and the defaults are flipped:
 otel-rs = { version = "0.1", default-features = false, features = ["tracing", "logs", "metrics", "http"] }
 
 # After: HTTP is already the default, so this is just the plain dependency
-iris = "0.1"
+spectro = "0.1"
 
 # After: gRPC, if you still want it (needs a Tokio runtime at init time)
-iris = { version = "0.1", features = ["otlp-grpc"] }
+spectro = { version = "0.1", features = ["otlp-grpc"] }
 ```
 
 New opt-in features with no otel-rs equivalent: `otlp-json`
@@ -67,9 +67,9 @@ plus a standalone `:9464` listener), `tokio` (`shutdown_async`),
 ## 2. Rename the API
 
 Mechanical renames — same builder style, shorter names (the crate
-name qualifies them now, so `iris::Config`, not `iris::IrisConfig`):
+name qualifies them now, so `spectro::Config`, not `spectro::SpectroConfig`):
 
-| otel-rs | iris | Note |
+| otel-rs | spectro | Note |
 |---|---|---|
 | `OtelConfig` / `OtelConfigBuilder` | `Config` / `ConfigBuilder` | `build()` now returns `Result<Config>` — it can fail with a typed error |
 | `OtelGuard` | `Guard` | |
@@ -136,9 +136,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```rust
 // After
-use iris::Config;
+use spectro::Config;
 
-fn main() -> Result<(), iris::Error> {
+fn main() -> Result<(), spectro::Error> {
     let mut guard = Config::builder()
         .service_name("my-service")
         .service_version("1.0.0")
@@ -168,7 +168,7 @@ Notes:
   `Err(OtelError::SubscriberAlreadySet)` — that behaviour is preserved,
   it never panics.
 - otel-rs's `flush()` returned `()` and only flushed traces and logs,
-  swallowing errors. iris's `flush()` returns `Result<()>` and flushes
+  swallowing errors. spectro's `flush()` returns `Result<()>` and flushes
   **all three** providers — traces, logs, *and* metrics — reporting the
   first error:
 
@@ -184,7 +184,7 @@ guard.flush()?;          // traces + logs + metrics, errors reported
 
 otel-rs defaulted to `AlwaysOn` and its `ParentBased` variant was a
 unit variant that hard-coded an `AlwaysOn` root — you could not
-configure any branch. iris defaults to `parentbased_always_on` (the
+configure any branch. spectro defaults to `parentbased_always_on` (the
 spec default) and `ParentBased` takes all five branches.
 
 ```rust
@@ -196,7 +196,7 @@ TracingConfig::builder()
     .build()
 
 // After
-use iris::{Sampling, TracingConfig};
+use spectro::{Sampling, TracingConfig};
 
 TracingConfig::builder()
     .sampling(Sampling::trace_id_ratio(0.1))
@@ -209,7 +209,7 @@ SamplingStrategy::ParentBased
 
 // After: every branch configurable; ParentBased::all is the shortcut
 // when every branch should use the same sampler
-use iris::{ParentBased, Sampling};
+use spectro::{ParentBased, Sampling};
 
 Sampling::ParentBased(ParentBased::new(Sampling::trace_id_ratio(0.1)))
 Sampling::ParentBased(ParentBased::all(Sampling::AlwaysOn))
@@ -218,7 +218,7 @@ Sampling::ParentBased(ParentBased::all(Sampling::AlwaysOn))
 `Sampling` also gains a custom-sampler hook:
 `TracingConfigBuilder::custom_sampler(Box<dyn ShouldSample>)` takes
 precedence over any `Sampling` strategy. `ShouldSample`,
-`SamplingResult`, and `SamplingDecision` are re-exported from the iris
+`SamplingResult`, and `SamplingDecision` are re-exported from the spectro
 root, so no direct SDK dependency is needed to write one.
 
 Env vars: `OTEL_TRACES_SAMPLER` now accepts `parentbased_always_off`
@@ -239,7 +239,7 @@ fn f() -> OtelResult<()> {
 }
 
 // After
-use iris::{Error, Result};
+use spectro::{Error, Result};
 
 fn f() -> Result<()> {
     fallible().map_err(|e| Error::initialization(format!("starting telemetry: {e}")))?;
@@ -251,7 +251,7 @@ fn f() -> Result<()> {
   (names the bad variable or field and why), `ExporterBuild`,
   `Initialization`, `SubscriberAlreadySet`, `Shutdown`.
 - `OtelError::ExporterBuildError(#[from] ExporterBuildError)` leaked
-  an SDK error type into the public API; iris's `ExporterBuild` holds
+  an SDK error type into the public API; spectro's `ExporterBuild` holds
   a `String`, so no OTel type leaks out.
 - `OtelError::UnknownProtocol` is gone: an unknown protocol in
   `OTEL_EXPORTER_OTLP_PROTOCOL` (or a per-signal sibling) is now
@@ -277,7 +277,7 @@ fn f() -> Result<()> {
 
 otel-rs defaulted to `http://localhost:4317` over gRPC: if you forgot
 to set an endpoint, it silently exported to a collector that probably
-was not there. iris sends nothing until an endpoint is set, on the
+was not there. spectro sends nothing until an endpoint is set, on the
 builder or via `OTEL_EXPORTER_OTLP_ENDPOINT`. A per-signal endpoint
 overrides the global one for that signal — and it enables export for
 that signal on its own: with no global endpoint, a signal with its own
@@ -296,7 +296,7 @@ OtelConfig::builder().service_name("my-service").init().await?;
 Config::builder()
     .service_name("my-service")
     .exporter(
-        iris::Exporter::builder()
+        spectro::Exporter::builder()
             .endpoint("http://localhost:4318") // HTTP/protobuf default port
             .build(),
     )
@@ -304,7 +304,7 @@ Config::builder()
 ```
 
 Note the port: the default protocol is HTTP/protobuf now, so the
-spec's HTTP port is `4318`, not the gRPC `4317`. For HTTP, iris always
+spec's HTTP port is `4318`, not the gRPC `4317`. For HTTP, spectro always
 appends `/v1/<signal>` to the endpoint — generic or per-signal — so
 set the base URL with no signal path (`http://localhost:4318`, not
 `http://localhost:4318/v1/traces`); otel-rs did the same. For gRPC the
@@ -316,7 +316,7 @@ otel-rs shipped `TracingConfig` fields — `batch_schedule_delay`,
 `max_export_batch_size`, `max_queue_size`, `record_exceptions` —
 that were never read: the provider was built with a bare
 `with_batch_exporter`, so whatever you configured was silently
-ignored. iris wires three batch fields to the processors — schedule
+ignored. spectro wires three batch fields to the processors — schedule
 delay, max queue size, max export batch size — with the spec defaults
 pinned by tests (batch span processor: 5000 ms schedule delay /
 2048 queue / 512 batch / 30 s timeout; batch log processor: 1000 ms /
@@ -327,7 +327,7 @@ Two more fields exist but are validated, not applied:
 matching `OTEL_BSP_EXPORT_TIMEOUT` /
 `OTEL_BSP_MAX_CONCURRENT_EXPORTS` variables) are accepted and
 checked, then ignored — SDK 0.33 gates those setters behind its
-experimental async-runtime batch processor, which iris does not use.
+experimental async-runtime batch processor, which spectro does not use.
 
 ```rust
 // Before: these three setters existed but did nothing
@@ -338,7 +338,7 @@ TracingConfig::builder()
     .build()
 
 // After: same setters, now honoured
-iris::TracingConfig::builder()
+spectro::TracingConfig::builder()
     .batch_schedule_delay(Duration::from_secs(5))
     .batch_max_queue_size(2048)
     .batch_max_export_batch_size(512)
@@ -355,7 +355,7 @@ and export never does I/O on the request path.
 
 ### JSON logs by default when not a TTY
 
-otel-rs defaulted to `OutputFormat::Pretty` everywhere. iris resolves
+otel-rs defaulted to `OutputFormat::Pretty` everywhere. spectro resolves
 the format from the terminal: JSON when stdout is not a TTY (servers,
 containers, CI), pretty when it is. An explicitly configured `Format`
 always wins. Every JSON line carries `trace_id` and `span_id` when the
@@ -379,7 +379,7 @@ asked for. It also tried to record `exception.message` /
 `exception.type` as tracing span fields, but those only stick when
 the span declared them up front, which ordinary `#[instrument]`
 spans do not — so the exported span normally carried no `exception`
-event and no exception attributes at all. iris records span-only:
+event and no exception attributes at all. spectro records span-only:
 Error status, a real OTel `exception` event (`exception.message`,
 `exception.type`, `exception.stacktrace` when supplied), and the
 `error.type` attribute. If the error belongs in logs too, log it at
@@ -404,7 +404,7 @@ otel-rs read seven variables (`OTEL_SERVICE_NAME`,
 `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL`,
 `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_TIMEOUT`,
 `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG`) and silently
-ignored bad values. iris implements the full `OTEL_*` set — per-signal
+ignored bad values. spectro implements the full `OTEL_*` set — per-signal
 exporter settings, signal selection (`OTEL_{TRACES,METRICS,LOGS}_EXPORTER`,
 including `prometheus` for metrics), propagation
 (`OTEL_PROPAGATORS`), batching (`OTEL_BSP_*`, `OTEL_BLRP_*`),
@@ -441,11 +441,11 @@ changed:
   `metrics.install_metrics_recorder()?` on the handle — so existing
   `counter!` / `gauge!` / `histogram!` call sites work unchanged.
 - Exemplars: SDK 0.33 has no exemplar-filter API and exports none, so
-  no exemplar filter is configurable in iris either; the policy
+  no exemplar filter is configurable in spectro either; the policy
   (trace-based, only `trace_id` / `span_id`) is documented for when
   the SDK grows one.
 
-## 8. What is new in iris (no otel-rs equivalent)
+## 8. What is new in spectro (no otel-rs equivalent)
 
 - **Per-signal exporter overrides** (`TracingConfig` / `LogsConfig` /
   `MetricsConfig` each take their own `Exporter`, or an
@@ -483,7 +483,7 @@ changed:
   `subscriber()`, and `spans()` / `logs()` / `metrics()` accessors.
   Assert *before* shutting down — shutdown wipes the captured spans
   and logs.
-- **Semconv HTTP helpers**: `iris::semconv` records a finished HTTP
+- **Semconv HTTP helpers**: `spectro::semconv` records a finished HTTP
   server exchange as a span plus one `http.server.request.duration`
   histogram measurement. Labels carry the route pattern, never the
   concrete URL, user IDs, or request bodies.
@@ -504,7 +504,7 @@ changed:
 
 ## 9. Checklist
 
-1. `otel-rs` → `iris` in `Cargo.toml`; rename `grpc`/`http`/`tracing`
+1. `otel-rs` → `spectro` in `Cargo.toml`; rename `grpc`/`http`/`tracing`
    features to `otlp-grpc`/`otlp-http`/`traces` (or drop them — HTTP
    is the default now).
 2. Rename `OtelConfig` → `Config`, `OtelGuard` → `Guard`,

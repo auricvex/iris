@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/iris"]
+members = ["crates/spectro"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,8 +10,8 @@ license = "MIT OR Apache-2.0"
 publish = true
 description = "Modern, modular observability helpers for Rust — traces, metrics, and logs via OTLP."
 authors = ["Ade M Ramdani <auricvex@gmail.com>"]
-repository = "https://github.com/auricvex/iris"
-documentation = "https://docs.rs/iris"
+repository = "https://github.com/auricvex/spectro"
+documentation = "https://docs.rs/spectro"
 keywords = ["observability", "opentelemetry", "tracing", "metrics", "logging"]
 categories = ["development-tools::debugging", "development-tools::profiling"]
 
@@ -20,7 +20,7 @@ categories = ["development-tools::debugging", "development-tools::profiling"]
 # unification stays predictable; member crates inherit via
 # `name.workspace = true`. The OpenTelemetry family is pinned exactly
 # (design plan §2, principle 6): upstream is pre-1.0 and its minor
-# releases break APIs, so iris never floats it.
+# releases break APIs, so spectro never floats it.
 thiserror = "2.0"
 data-encoding = "2"
 opentelemetry = { version = "=0.33.1", features = ["trace", "metrics", "logs"] }
@@ -29,7 +29,7 @@ opentelemetry-otlp = { version = "=0.33.1", default-features = false }
 opentelemetry-appender-tracing = { version = "=0.33.1" }
 tracing = "0.1"
 # `tracing-log` is explicit (not just a default): `try_init()` installs
-# the `log` bridge, and iris relies on that instead of calling
+# the `log` bridge, and spectro relies on that instead of calling
 # `LogTracer::init()` itself.
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "tracing-log"] }
 tracing-opentelemetry = { version = "=0.34.0" }
@@ -38,7 +38,7 @@ tonic = { version = "0.14", features = ["tls-webpki-roots"] }
 # MS2: resource detectors (env/host/OS/process/container/K8s), legacy
 # propagators (B3 via Zipkin, X-Ray via AWS), and UUID generation for
 # `service.instance.id`. All are optional, enabled by the signal features
-# in `crates/iris/Cargo.toml`; the OTel family stays pinned exactly.
+# in `crates/spectro/Cargo.toml`; the OTel family stays pinned exactly.
 opentelemetry-resource-detectors = { version = "=0.13.1" }
 opentelemetry-zipkin = { version = "=0.33.0", default-features = false }
 opentelemetry-aws = { version = "=0.22.0", default-features = false, features = ["trace"] }
@@ -57,7 +57,7 @@ opentelemetry-prometheus = { version = "=0.33.1" }
 # Apache-2.0, MSRV 1.85) with rustls + platform roots; opentelemetry-http
 # 0.33.1 (Apache-2.0) for the HttpClient trait; async-trait 0.1 (MIT OR
 # Apache-2.0) to implement it. All optional, enabled by the otlp-http /
-# otlp-json features in crates/iris/Cargo.toml.
+# otlp-json features in crates/spectro/Cargo.toml.
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
 opentelemetry-http = { version = "=0.33.1", default-features = false, features = ["reqwest-blocking"] }
 async-trait = "0.1"
@@ -69,7 +69,7 @@ prometheus = "0.14"
 # MS4 (M12): the official stdout exporters behind `ExporterKind::Console`.
 # 0.33.2 matches the pinned SDK 0.33.1 (its own deps pin 0.33.1);
 # Apache-2.0 licensed, MSRV 1.75. The `trace`/`logs` features are
-# enabled per signal in `crates/iris/Cargo.toml`; `metrics` follows
+# enabled per signal in `crates/spectro/Cargo.toml`; `metrics` follows
 # with the M13 patch that attaches the periodic reader.
 opentelemetry-stdout = { version = "=0.33.2", default-features = false }
 # MS5 (M19): semantic-convention constants for the semconv middleware
@@ -77,7 +77,7 @@ opentelemetry-stdout = { version = "=0.33.2", default-features = false }
 # code; pinned exactly like the rest of the OTel family. Apache-2.0.
 opentelemetry-semantic-conventions = { version = "=0.33.1" }
 # MS5 (M19): Criterion benchmarks. 0.7.0 is the latest version whose MSRV
-# (1.80) fits iris 1.85 floor; 0.8.x requires 1.86. Dev-only.
+# (1.80) fits spectro 1.85 floor; 0.8.x requires 1.86. Dev-only.
 criterion = { version = "=0.7.0" }
 
 [workspace.lints.clippy]

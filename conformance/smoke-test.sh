@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Conformance smoke test for iris.
+# Conformance smoke test for spectro.
 #
 # Starts the pinned Collector/Jaeger/Prometheus/Loki stack, runs the
 # `conformance` example against it, and asserts the telemetry arrives:
@@ -8,7 +8,7 @@
 #      injected produced a child server span);
 #   2. the example's startup trace appears in Jaeger with
 #      `http.route=/startup`;
-#   3. the `iris_conformance_requests_total` counter for this run is
+#   3. the `spectro_conformance_requests_total` counter for this run is
 #      queryable in Prometheus with value 1;
 #   4. the log marker for this run is queryable in Loki.
 #
@@ -89,7 +89,7 @@ check_jaeger_startup() {
 }
 
 check_prometheus() {
-    LAST_RESPONSE="$(curl -s -G 'http://127.0.0.1:9090/api/v1/query' --data-urlencode "query=iris_conformance_requests_total{run_id=\"$RUN_ID\"}")"
+    LAST_RESPONSE="$(curl -s -G 'http://127.0.0.1:9090/api/v1/query' --data-urlencode "query=spectro_conformance_requests_total{run_id=\"$RUN_ID\"}")"
     [ "$(echo "$LAST_RESPONSE" | jq -r '.data.result | length')" -eq 1 ] || return 1
     [ "$(echo "$LAST_RESPONSE" | jq -r '.data.result[0].value[1]')" = "1" ]
 }
@@ -99,7 +99,7 @@ check_loki() {
     start="$(($(date +%s) - 600))000000000"
     end="$(($(date +%s) + 60))000000000"
     LAST_RESPONSE="$(curl -s -G 'http://127.0.0.1:3100/loki/api/v1/query_range' \
-        --data-urlencode 'query={service_name="iris-conformance"} |= "iris-conformance-marker"' \
+        --data-urlencode 'query={service_name="spectro-conformance"} |= "spectro-conformance-marker"' \
         --data-urlencode "start=$start" --data-urlencode "end=$end" --data-urlencode 'limit=10')"
     [ "$(echo "$LAST_RESPONSE" | jq -r '.data.result | length')" -gt 0 ]
 }
@@ -177,7 +177,7 @@ fi
 sleep 5
 retry "trace $TRACE_ID in Jaeger with http.route=/conformance" check_jaeger_trace
 retry "startup trace $STARTUP_TRACE_ID in Jaeger with http.route=/startup" check_jaeger_startup
-retry "counter iris_conformance_requests_total{run_id=\"$RUN_ID\"} == 1 in Prometheus" check_prometheus
+retry "counter spectro_conformance_requests_total{run_id=\"$RUN_ID\"} == 1 in Prometheus" check_prometheus
 retry "log marker in Loki" check_loki
 
 if [ "$FAILED" -ne 0 ]; then

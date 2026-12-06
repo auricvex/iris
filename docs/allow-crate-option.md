@@ -1,15 +1,19 @@
 # `allow_crate`: why it has no effect on console/file output, and the fix options
 
-Status: option document for Ade's decision. No behaviour is changed by
-this document. Written 2026-12-06 (iris MS5, M10).
+Status: **implemented** 2026-12-06 (pre-1.0, Option A, at Ade's decision).
+`base_layers` / `file_appender_layer` wrap each fmt layer with
+`.with_filter(build_env_filter(config))`, the sibling `EnvFilter` is
+gone, and `spectro` + `opentelemetry_sdk` are allow-listed by default in
+`build_env_filter`. The analysis below is kept as the decision record.
+Written 2026-12-06 (spectro MS5, M10).
 
 ## What `allow_crate` is supposed to do
 
 `Config::builder().allow_crate("my_service")` (and `allow_crates` /
 `custom_filter`, `log_level`) builds an allow-list: only the named
 crates emit logs, at the configured level. The builder stores the names
-in `Config::allowed_crates` (`crates/iris/src/config/builder.rs`), and
-`filter::build_env_filter` (`crates/iris/src/filter.rs`) turns them into
+in `Config::allowed_crates` (`crates/spectro/src/config/builder.rs`), and
+`filter::build_env_filter` (`crates/spectro/src/filter.rs`) turns them into
 a `tracing_subscriber::filter::EnvFilter`:
 
 1. default directive `off` — everything silenced;
@@ -22,7 +26,7 @@ The public promise is visible in the crate docs (`lib.rs` example uses
 
 ## Current state: the option has no observable effect
 
-`init_with_config` (`crates/iris/src/init.rs`) builds the subscriber as
+`init_with_config` (`crates/spectro/src/init.rs`) builds the subscriber as
 
 ```rust
 let mut layers = base_layers(&config);          // [EnvFilter, console fmt layer]
@@ -84,14 +88,14 @@ fmt::layer().with_filter(build_env_filter(config))
   Anyone who today relies on seeing those lines (for example while
   debugging a failing export) loses them until they add an
   `allow_crate` for the dependency.
-- iris's own lines are affected too. The "Observability initialized"
-  line has target `iris`, and the SDK's internal logs have target
+- spectro's own lines are affected too. The "Observability initialized"
+  line has target `spectro`, and the SDK's internal logs have target
   `opentelemetry_sdk` — including the `BatchSpanProcessor.SpansDropped`
   / `BatchLogProcessor.LogsDropped` shutdown events that MS5's
   log-only drop-count surfacing depends on. If neither crate is
-  allowed, both go silent. **The fix must therefore allow-list `iris`
+  allowed, both go silent. **The fix must therefore allow-list `spectro`
   and `opentelemetry_sdk` by default** (or document that users must
-  allow them), otherwise the fix silences iris's own startup line and
+  allow them), otherwise the fix silences spectro's own startup line and
   the drop events the shutdown test asserts on.
 - Users who already set `allow_crate` expecting filtering finally get
   it — which is the fix, but it is also a visible change for them if
@@ -150,7 +154,7 @@ permanent state.
 ## Recommended decision path
 
 1. **Ade decides**: Option A (per-layer filtering, logs only), with
-   `iris` and `opentelemetry_sdk` allow-listed by default so iris's
+   `spectro` and `opentelemetry_sdk` allow-listed by default so spectro's
    own startup line and the SDK's shutdown drop events stay visible.
    The decision is Ade's because the fix changes visible console/file
    output for every existing user.
@@ -163,20 +167,20 @@ permanent state.
    `RUST_LOG` still overrides.
 4. Ship with a CHANGELOG entry under a minor release: "`allow_crate`
    now filters console and file output as documented; dependency logs
-   are hidden unless allowed; `iris` and `opentelemetry_sdk` stay
+   are hidden unless allowed; `spectro` and `opentelemetry_sdk` stay
    visible by default." Users who want the old unfiltered output can
    set `RUST_LOG=trace` (full precedence) or allow the crates they
    need.
 
 ## References
 
-- `crates/iris/src/filter.rs` — `build_env_filter` (`off` + allowed
+- `crates/spectro/src/filter.rs` — `build_env_filter` (`off` + allowed
   crates + custom filters; `RUST_LOG` precedence) and `FilterBuilder`.
-- `crates/iris/src/init/layers.rs` — `base_layers` (the `Vec` the
+- `crates/spectro/src/init/layers.rs` — `base_layers` (the `Vec` the
   filter sits in) and `file_appender_layer`.
-- `crates/iris/src/init.rs` — `init_with_config`, the
+- `crates/spectro/src/init.rs` — `init_with_config`, the
   `.with(layers)` composition.
-- `crates/iris/src/config/builder.rs` — `allow_crate`, `allow_crates`,
+- `crates/spectro/src/config/builder.rs` — `allow_crate`, `allow_crates`,
   `custom_filter`, `log_level`.
 - Probe (2026-12-06): `Vec` composition does not gate fmt layers or
   spans; nested `.with()` and per-layer `.with_filter(...)` do.

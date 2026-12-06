@@ -1,4 +1,4 @@
-# Conformance stack for iris (see README.md in this directory).
+# Conformance stack for spectro (see README.md in this directory).
 # Pinned versions only — never :latest. The Collector receives OTLP on
 # 4317 (gRPC) / 4318 (HTTP) and fans out to Jaeger (traces), Prometheus
 # (metrics, via the Collector prometheus exporter on 8889), and Loki

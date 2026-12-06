@@ -10,8 +10,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: iris version
-      description: Which version of iris are you using?
+      label: spectro version
+      description: Which version of spectro are you using?
       placeholder: "0.1.0"
     validations:
       required: true
@@ -29,7 +29,7 @@ body:
     id: area
     attributes:
       label: Area
-      description: Which part of iris does this bug affect?
+      description: Which part of spectro does this bug affect?
       options:
         - init / shutdown (Guard)
         - config / environment variables
